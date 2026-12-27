@@ -1,3 +1,4 @@
+mod actions;
 mod activity;
 mod app;
 mod backdrop;
@@ -10,10 +11,12 @@ mod keymap;
 mod links;
 mod mouse;
 mod notifications;
+mod overlays;
 mod palette;
 mod process;
 mod scrollbar;
 mod settings_panel;
+mod tab_list;
 mod tabs;
 mod terminal;
 mod terminal_view;

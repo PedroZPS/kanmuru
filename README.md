@@ -34,6 +34,7 @@ sudo apt install ./target/debian/terminal_*.deb
 | Volver al final | Botón `↓`, o empezar a escribir | Igual |
 | Buscar | `Ctrl+Shift+F`; `Enter` y `Shift+Enter` para moverse | `Cmd+F`; igual |
 | Abrir enlace | `Ctrl` + clic | `Cmd` + clic |
+| Buscador de acciones | `Ctrl+Shift+P` | `Cmd+Shift+P` |
 | Configuración | `Ctrl+,` | `Cmd+,` |
 | Tamaño de letra | `Ctrl +`, `Ctrl -`, `Ctrl 0` | `Cmd +`, `Cmd -`, `Cmd 0` |
 
@@ -41,8 +42,8 @@ Si un programa usa el ratón, `Shift` + arrastrar selecciona texto.
 
 ## Avisos
 
-Si un programa de más de 10 segundos termina, o alguno hace sonar la campana, su pestaña se marca con
-`●` cuando no la estás viendo. Si la ventana está en segundo plano, también sale un aviso del
+Cada pestaña lleva un aro si tiene un programa en marcha. Si uno de más de 10 segundos termina, o
+alguno hace sonar la campana, se marca con `●` cuando no la estás viendo. Si la ventana está en segundo plano, también sale un aviso del
 escritorio. En macOS, de momento, solo funciona con la campana.
 
 Para que Claude Code avise, elige `terminal_bell` en `/config`, en el apartado de notificaciones.
@@ -65,6 +66,9 @@ printf '\e]8;;terminal:command\a \e]8;;\a\n'   # al empezar, en una fila propia
 printf '\e]8;;terminal:input\a❯\e]8;;\a '      # delante de donde se escribe
 ```
 
+La primera puede acabar en `?líneas,código,milisegundos`, sobre el comando anterior: las líneas que
+ocupaba, su código de salida y lo que tardó. Con eso se señalan los que fallan o tardan.
+
 ## Configuración
 
 Con el botón `⚙` o `Ctrl+,` (`Cmd+,` en macOS). Los cambios se ven al momento y se guardan en
@@ -80,6 +84,7 @@ cursor = "block"          # block, beam o underline
 system_title_bar = false
 notifications = true
 restore_tabs = true
+side_tabs = true          # false: arriba
 font_family = "DejaVu Sans Mono"
 font_size = 14
 font_weight = "medium"    # medium o normal

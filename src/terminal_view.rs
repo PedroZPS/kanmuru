@@ -1,5 +1,5 @@
 use alacritty_terminal::event::WindowSize;
-use alacritty_terminal::index::{Point as GridPoint, Side};
+use alacritty_terminal::index::{Line, Point as GridPoint, Side};
 use alacritty_terminal::selection::SelectionType;
 use alacritty_terminal::term::cell::{Cell, Flags, Hyperlink};
 use alacritty_terminal::term::color::Colors;
@@ -32,6 +32,7 @@ use crate::widgets::{LABEL_SIZE, RADIUS};
 const LINE_HEIGHT: f32 = 1.3;
 const WHEEL_LINES: f32 = 3.0;
 const DIMMED: f32 = 0.6;
+const OTHER_RESULTS: f32 = 0.3;
 /// Más tenue que el texto: distingue un enlace sin cansar la vista.
 const LINK_UNDERLINE: f32 = 0.5;
 /// Lo que una letra puede salirse de su fila, por arriba y por abajo.
@@ -57,6 +58,8 @@ pub struct TerminalView<'a, Message> {
     active: bool,
     dimmed: bool,
     corner_taken: bool,
+    margin: f32,
+    searching: bool,
     on_command: fn(Command) -> Message,
     on_link: fn(String) -> Message,
 }
@@ -76,18 +79,32 @@ impl<'a, Message> TerminalView<'a, Message> {
             active,
             dimmed: false,
             corner_taken: false,
+            margin: 0.0,
+            searching: false,
             on_command,
             on_link,
         }
     }
 
-    /// Atenúa el texto, para distinguir el panel en el que no se escribe.
     /// Si hay algo dibujado sobre la esquina de arriba a la derecha.
     pub fn corner_taken(mut self, taken: bool) -> Self {
         self.corner_taken = taken;
         self
     }
 
+    /// Hueco a los lados del texto, en el que se señalan los comandos fallidos.
+    pub fn margin(mut self, margin: f32) -> Self {
+        self.margin = margin;
+        self
+    }
+
+    /// Resalta los resultados de la búsqueda.
+    pub fn searching(mut self, searching: bool) -> Self {
+        self.searching = searching;
+        self
+    }
+
+    /// Atenúa el texto, para distinguir el panel en el que no se escribe.
     pub fn dimmed(mut self, dimmed: bool) -> Self {
         self.dimmed = dimmed;
         self
@@ -262,6 +279,7 @@ impl<Message> Widget<Message, Theme, Renderer> for TerminalView<'_, Message> {
             .and_then(|_| cursor.position_over(bounds))
             .map(|position| self.grid_point(Pointer::new(position, bounds, state.cell)));
         let visible_links = self.terminal.visible_links();
+        let results = self.searching.then(|| self.terminal.visible_results());
         let mut screen = self.terminal.with_term(|term| {
             let links = Links {
                 hovered_mark: hovered_point.and_then(|point| term.grid()[point].hyperlink()),
@@ -271,6 +289,7 @@ impl<Message> Widget<Message, Theme, Renderer> for TerminalView<'_, Message> {
             Screen::new(
                 term.renderable_content(),
                 &links,
+                results.as_deref(),
                 self.appearance,
                 self.active && state.window_focused,
             )
@@ -281,6 +300,9 @@ impl<Message> Widget<Message, Theme, Renderer> for TerminalView<'_, Message> {
                 run.style.foreground = run.style.foreground.scale_alpha(DIMMED);
             }
         }
+        // Con la rueda, el comando bajo el ratón cambia sin que este se mueva.
+        let button = self.copy_button(state, cursor, bounds);
+        self.draw_outcomes(renderer, bounds, state.cell, &screen, button);
         // iced compara cada capa con la del fotograma anterior por orden. Con una
         // por fila, un cambio en una línea no obliga a repintar las siguientes.
         let rows = (bounds.height / state.cell.height) as usize;
@@ -297,8 +319,7 @@ impl<Message> Widget<Message, Theme, Renderer> for TerminalView<'_, Message> {
                 }
             });
         }
-        // Con la rueda, el comando bajo el ratón cambia sin que este se mueva.
-        if let Some(button) = self.copy_button(state, cursor, bounds) {
+        if let Some(button) = button {
             let copied = state.copied == Some(button.block);
             button.draw(renderer, &self.appearance.palette, copied);
         }
@@ -481,6 +502,78 @@ impl<Message> TerminalView<'_, Message> {
             .start_selection(kind, self.grid_point(pointer), pointer.side);
     }
 
+    /// Señala los comandos que han fallado y dice cómo ha acabado cada uno. Va
+    /// siempre en una capa, aunque esté vacía, para no descolocar las demás.
+    fn draw_outcomes(
+        &self,
+        renderer: &mut Renderer,
+        bounds: Rectangle,
+        cell: Size,
+        screen: &Screen,
+        button: Option<CopyButton>,
+    ) {
+        const BAR: f32 = 3.0;
+        const TINT: f32 = 0.06;
+        const LABEL: f32 = 12.0;
+
+        let palette = &self.appearance.palette;
+        let offset = self.terminal.scrollback().offset as f32;
+        let zone = Rectangle {
+            x: bounds.x - self.margin,
+            width: bounds.width + self.margin,
+            ..bounds
+        };
+        // La línea que separa los comandos va a media altura de su fila.
+        let line_y = |line: Line| {
+            let y = bounds.y + (line.0 as f32 + offset + 0.5) * cell.height;
+            y.round().min(bounds.y + bounds.height)
+        };
+        renderer.with_layer(zone, |renderer| {
+            for command in self.terminal.finished_commands() {
+                let failed = command.outcome.failed();
+                if failed {
+                    let top = command.start.map_or(bounds.y, line_y);
+                    let area = Rectangle {
+                        y: top,
+                        height: line_y(command.end) - top,
+                        ..zone
+                    };
+                    fill(renderer, area, palette.danger().scale_alpha(TINT));
+                    // Sin margen, la barra taparía las letras.
+                    if self.margin > BAR {
+                        fill(renderer, Rectangle { width: BAR, ..area }, palette.danger());
+                    }
+                }
+
+                let (Some(start), Some(summary)) = (command.start, command.outcome.summary())
+                else {
+                    continue;
+                };
+                let row = start.0 + 1 + offset as i32;
+                let end = button
+                    .filter(|button| button.block.start == start)
+                    .map_or(bounds.x + bounds.width, |button| button.left() - 10.0);
+                // Medida por lo alto: la fuente de la interfaz no es de ancho fijo.
+                let width = summary.chars().count() as f32 * LABEL * 0.62;
+                if bounds.x + screen.row_end(row) as f32 * cell.width > end - width {
+                    continue;
+                }
+                let color = if failed {
+                    palette.danger()
+                } else {
+                    palette.foreground().scale_alpha(0.55)
+                };
+                let area = Rectangle::new(
+                    Point::new(end - width, bounds.y + row as f32 * cell.height),
+                    Size::new(width, cell.height),
+                );
+                let mut text = cell_text(summary, Font::DEFAULT, LABEL, cell.height, area.size());
+                text.align_x = text::Alignment::Right;
+                renderer.fill_text(text, Point::new(end, area.y), color, area);
+            }
+        });
+    }
+
     /// Botón para el comando bajo el ratón, si el prompt marca los comandos.
     fn copy_button(
         &self,
@@ -651,6 +744,7 @@ impl Screen {
     fn new(
         content: RenderableContent<'_>,
         links: &Links,
+        results: Option<&[(GridPoint, GridPoint)]>,
         appearance: &Appearance,
         focused: bool,
     ) -> Self {
@@ -667,6 +761,8 @@ impl Screen {
 
         let mut runs: Vec<Run> = Vec::new();
         let mut separators = Vec::new();
+        // Los resultados van en el mismo orden que las celdas.
+        let mut pending = results.unwrap_or_default().iter().peekable();
         for indexed in content.display_iter {
             let cell = indexed.cell;
             if cell
@@ -691,11 +787,24 @@ impl Screen {
                     style.underline = Some(palette.link());
                 }
             }
+            while pending.next_if(|(_, end)| *end < indexed.point).is_some() {}
+            if pending
+                .peek()
+                .is_some_and(|(start, _)| *start <= indexed.point)
+            {
+                style.background = Some(palette.attention().scale_alpha(OTHER_RESULTS));
+            }
             if content
                 .selection
                 .is_some_and(|range| range.contains(indexed.point))
             {
-                style.background = Some(palette.selection());
+                // Mientras se busca, la selección es el resultado actual.
+                if results.is_some() {
+                    style.foreground = palette.background();
+                    style.background = Some(palette.attention());
+                } else {
+                    style.background = Some(palette.selection());
+                }
             }
             if shape == CursorShape::Block && indexed.point == cursor_point {
                 style.foreground = palette.background();
@@ -726,6 +835,16 @@ impl Screen {
             separators,
             cursor,
         }
+    }
+
+    /// Columna en la que acaba el texto de una fila.
+    fn row_end(&self, row: i32) -> usize {
+        self.runs
+            .iter()
+            .filter(|run| run.row as i32 == row && !run.text.trim().is_empty())
+            .map(|run| run.column + run.columns)
+            .max()
+            .unwrap_or(0)
     }
 }
 

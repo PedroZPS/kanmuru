@@ -1,5 +1,6 @@
+use iced::widget::scrollable::{Direction, Scrollbar};
 use iced::widget::text::Wrapping;
-use iced::widget::{Button, button, center_x, container, row, text};
+use iced::widget::{Button, TextInput, button, center_x, container, row, text, text_input};
 use iced::{Background, Border, Center, Color, Fill, Theme};
 
 use crate::app::Message;
@@ -76,6 +77,40 @@ fn lighter(color: Color) -> Color {
         g: lift(color.g),
         b: lift(color.b),
         a: (color.a * 1.6).min(1.0),
+    }
+}
+
+/// Campo de texto sin recuadro, para ponerlo dentro de otra cosa.
+pub fn plain_input<'a>(placeholder: &str, value: &str) -> TextInput<'a, Message> {
+    text_input(placeholder, value)
+        .size(LABEL_SIZE)
+        .style(|theme, status| text_input::Style {
+            background: Color::TRANSPARENT.into(),
+            border: Border::default(),
+            ..text_input::default(theme, status)
+        })
+}
+
+pub fn thin_scrollbar() -> Direction {
+    Direction::Vertical(Scrollbar::new().width(4).scroller_width(4))
+}
+
+/// Tarjeta que flota sobre la terminal. Es opaca: el texto de debajo no debe
+/// transparentarse.
+pub fn floating(palette: &Palette) -> container::Style {
+    container::Style {
+        background: Some(
+            Color {
+                a: 1.0,
+                ..palette.surface()
+            }
+            .into(),
+        ),
+        border: Border::default()
+            .rounded(2.0 * RADIUS)
+            .color(palette.foreground().scale_alpha(0.18))
+            .width(1.0),
+        ..Default::default()
     }
 }
 

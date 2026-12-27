@@ -31,6 +31,8 @@ pub struct Config {
     pub notifications: bool,
     /// Abrir las pestañas, paneles y carpetas de la última vez.
     pub restore_tabs: bool,
+    /// Poner las pestañas en una columna a la izquierda.
+    pub side_tabs: bool,
     pub shell: Option<String>,
     pub shell_args: Vec<String>,
     /// Cambios sobre los colores del tema.
@@ -69,6 +71,7 @@ pub enum Setting {
     SystemTitleBar(bool),
     Notifications(bool),
     RestoreTabs(bool),
+    SideTabs(bool),
 }
 
 impl Default for Config {
@@ -85,6 +88,7 @@ impl Default for Config {
             system_title_bar: false,
             notifications: true,
             restore_tabs: true,
+            side_tabs: true,
             shell: None,
             shell_args: Vec::new(),
             colors: ColorOverrides::default(),
@@ -124,6 +128,7 @@ impl Config {
             Setting::SystemTitleBar(system) => self.system_title_bar = system,
             Setting::Notifications(enabled) => self.notifications = enabled,
             Setting::RestoreTabs(enabled) => self.restore_tabs = enabled,
+            Setting::SideTabs(side) => self.side_tabs = side,
         }
     }
 
@@ -159,6 +164,7 @@ impl Setting {
             Self::SystemTitleBar(system) => ("system_title_bar", value(*system)),
             Self::Notifications(enabled) => ("notifications", value(*enabled)),
             Self::RestoreTabs(enabled) => ("restore_tabs", value(*enabled)),
+            Self::SideTabs(side) => ("side_tabs", value(*side)),
         };
 
         match document.get_mut(name).and_then(|item| item.as_value_mut()) {
@@ -183,7 +189,7 @@ impl fmt::Display for Cursor {
         formatter.write_str(match self {
             Self::Block => "Bloque",
             Self::Beam => "Barra",
-            Self::Underline => "Subrayado",
+            Self::Underline => "Línea",
         })
     }
 }
@@ -275,6 +281,8 @@ mod tests {
             Setting::Cursor(Cursor::Beam),
             Setting::SystemTitleBar(true),
             Setting::Notifications(false),
+            Setting::RestoreTabs(false),
+            Setting::SideTabs(false),
         ];
         let mut expected = Config::default();
         let mut text = "[colors]\n".to_owned();

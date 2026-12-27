@@ -61,4 +61,5 @@ Pendiente de probar a mano: la rueda con un ratón físico.
 - [x] Ampliar un panel
 - [x] Ordenar, renombrar y saltar entre pestañas
 - [x] Línea entre comandos, saltar entre ellos y copiar su salida
+- [x] Buscador de acciones, estado de las pestañas y de los comandos, pestañas a un lado
 - [x] Recordar pestañas, paneles y carpetas al abrir

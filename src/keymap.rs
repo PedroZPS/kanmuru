@@ -28,6 +28,8 @@ pub enum Command {
     /// Muestra solo el panel actual, o vuelve a mostrarlos todos.
     ToggleMaximizePane,
     Search,
+    /// Muestra el buscador de acciones.
+    Palette,
     ToggleSettings,
     Zoom(Zoom),
 }
@@ -125,6 +127,7 @@ fn linux(key: &Key, modifiers: Modifiers) -> Option<Shortcut> {
     }
     match letter(key)? {
         'e' => Some(Shortcut::Workspace(Command::Split(Axis::Horizontal))),
+        'p' => Some(Shortcut::Workspace(Command::Palette)),
         letter => common(letter),
     }
 }
@@ -136,8 +139,11 @@ fn macos(key: &Key, modifiers: Modifiers) -> Option<Shortcut> {
     if modifiers == Modifiers::LOGO | Modifiers::SHIFT {
         return match key {
             Key::Named(Named::Enter) => Some(Shortcut::Workspace(Command::ToggleMaximizePane)),
-            _ if letter(key)? == 'd' => Some(Shortcut::Workspace(Command::Split(Axis::Horizontal))),
-            _ => None,
+            _ => match letter(key)? {
+                'd' => Some(Shortcut::Workspace(Command::Split(Axis::Horizontal))),
+                'p' => Some(Shortcut::Workspace(Command::Palette)),
+                _ => None,
+            },
         };
     }
     if modifiers == Modifiers::LOGO {

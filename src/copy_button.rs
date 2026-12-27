@@ -51,6 +51,10 @@ impl CopyButton {
         }
     }
 
+    pub fn left(&self) -> f32 {
+        self.area.x
+    }
+
     pub fn draw(&self, renderer: &mut Renderer, palette: &Palette, copied: bool) {
         let (label, color) = if copied {
             ("Copiado", palette.accent())

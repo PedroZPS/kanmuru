@@ -19,6 +19,13 @@ struct Running {
 }
 
 impl Activity {
+    /// Programa en marcha la última vez que se consultó.
+    pub fn program(&self) -> Option<&str> {
+        self.running
+            .as_ref()
+            .map(|running| running.program.as_str())
+    }
+
     /// Indica si hay que programar una consulta; solo hay una a la vez.
     pub fn on_output(&mut self) -> bool {
         !std::mem::replace(&mut self.check_pending, true)

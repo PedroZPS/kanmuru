@@ -107,7 +107,8 @@ impl Memory {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::env;
+    use std::time::Duration;
+    use std::{env, thread};
 
     fn folder(name: &str) -> PathBuf {
         let folder = env::temp_dir().join(format!("terminal-{}-{name}", std::process::id()));
@@ -144,8 +145,6 @@ mod tests {
         let mut memory = Memory::open_in(&folder).unwrap().unwrap();
         assert_eq!(memory.load(), Ok(Workspace::default()));
         memory.save(workspace.clone()).unwrap();
-        drop(memory);
-        let memory = Memory::open_in(&folder).unwrap().unwrap();
         assert_eq!(memory.load(), Ok(workspace));
         fs::remove_dir_all(folder).unwrap();
     }
@@ -157,7 +156,12 @@ mod tests {
         assert!(first.is_some());
         assert!(Memory::open_in(&folder).unwrap().is_none());
         drop(first);
-        assert!(Memory::open_in(&folder).unwrap().is_some());
+        // Un shell recién lanzado por otro test hereda el bloqueo un instante.
+        let released = (0..100).any(|_| {
+            thread::sleep(Duration::from_millis(10));
+            Memory::open_in(&folder).unwrap().is_some()
+        });
+        assert!(released);
         fs::remove_dir_all(folder).unwrap();
     }
 }

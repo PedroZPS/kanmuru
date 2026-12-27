@@ -90,6 +90,25 @@ impl Palette {
         to_iced(self.ansi[4])
     }
 
+    /// Para lo que ha fallado.
+    pub fn danger(&self) -> Color {
+        to_iced(self.ansi[1])
+    }
+
+    pub fn success(&self) -> Color {
+        to_iced(self.ansi[2])
+    }
+
+    /// Para lo que espera al usuario y los resultados de una búsqueda.
+    pub fn attention(&self) -> Color {
+        to_iced(self.ansi[3])
+    }
+
+    /// Para lo que está en marcha.
+    pub fn running(&self) -> Color {
+        to_iced(self.ansi[6])
+    }
+
     /// Azul de los enlaces, a medio camino para leerse sobre claro y oscuro. No
     /// sale del tema porque en algunos, como Dracula, su azul es morado.
     pub fn link(&self) -> Color {

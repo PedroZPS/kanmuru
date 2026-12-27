@@ -8,6 +8,7 @@ use iced::keyboard::{self, key::Named};
 use iced::widget::pane_grid::{Axis, Configuration, Pane, ResizeEvent};
 use iced::{Color, Font, Size, Subscription, Task, Theme, mouse, widget, window};
 
+use crate::actions;
 use crate::activity::{Activity, CHECK_DELAY};
 use crate::config::{Config, FONT_SIZES, FontWeight, Setting};
 use crate::keymap::{Command, Zoom};
@@ -15,7 +16,7 @@ use crate::links;
 use crate::notifications;
 use crate::settings_panel::monospaced_fonts;
 use crate::tabs::{Closed, Tab, Tabs};
-use crate::terminal::{Event, Launch, Terminal, Update};
+use crate::terminal::{Event, Launch, Results, Terminal, Update};
 use crate::terminal_view::Appearance;
 use crate::view;
 use crate::workspace::{Layout, Memory, SavedTab, Workspace};
@@ -46,11 +47,16 @@ pub struct App {
     next_id: u64,
 }
 
-/// Barra que se queda con el teclado hasta que se cierra.
+/// Lo que se queda con el teclado hasta que se cierra.
 pub enum Overlay {
     Search {
         text: String,
-        found: bool,
+        results: Results,
+    },
+    /// Buscador de acciones.
+    Palette {
+        text: String,
+        selected: usize,
     },
     ConfirmClose {
         target: Target,
@@ -83,7 +89,7 @@ pub struct Session {
     /// Ha pasado algo que el usuario aún no ha visto.
     pub attention: bool,
     last_alert: Option<Instant>,
-    activity: Activity,
+    pub activity: Activity,
 }
 
 #[derive(Debug, Clone)]
@@ -100,6 +106,11 @@ pub enum Message {
     ConfirmClose,
     Search(String),
     SearchNext(Direction),
+    FindAction(String),
+    /// Pasa a la acción siguiente (`true`) o a la anterior.
+    MoveChoice(bool),
+    /// Hace la acción que ocupa ese puesto en la lista.
+    RunAction(usize),
     CloseOverlay,
     /// Enter en la barra abierta; el valor indica si iba con Shift.
     Accept(bool),
@@ -259,16 +270,27 @@ impl App {
                 }
             }
             Message::Search(text) => {
-                let found = self
+                let results = self
                     .focused_mut()
-                    .is_some_and(|session| session.terminal.search(&text));
-                self.overlay = Some(Overlay::Search { text, found });
+                    .map(|session| session.terminal.search(&text))
+                    .unwrap_or_default();
+                self.overlay = Some(Overlay::Search { text, results });
             }
             Message::SearchNext(direction) => {
-                if let Some(session) = self.focused_mut() {
-                    session.terminal.search_next(direction);
+                let found = self
+                    .focused_mut()
+                    .map(|session| session.terminal.search_next(direction));
+                if let (Some(Overlay::Search { results, .. }), Some(found)) =
+                    (&mut self.overlay, found)
+                {
+                    *results = found;
                 }
             }
+            Message::FindAction(text) => {
+                self.overlay = Some(Overlay::Palette { text, selected: 0 });
+            }
+            Message::MoveChoice(down) => self.move_choice(down),
+            Message::RunAction(index) => return self.run_action(index),
             Message::CloseOverlay => self.overlay = None,
             Message::Accept(shift) => return self.accept(shift),
             Message::OpenLink(link) => {
@@ -369,6 +391,26 @@ impl App {
         self.tabs.as_mut()?.focused_mut()
     }
 
+    fn move_choice(&mut self, down: bool) {
+        if let Some(Overlay::Palette { text, selected }) = &mut self.overlay {
+            let count = actions::find(text, self.config.side_tabs).len().max(1);
+            let step = if down { 1 } else { count - 1 };
+            *selected = (*selected + step) % count;
+        }
+    }
+
+    fn run_action(&mut self, index: usize) -> Task<Message> {
+        let Some(Overlay::Palette { text, .. }) = &self.overlay else {
+            return Task::none();
+        };
+        let mut found = actions::find(text, self.config.side_tabs);
+        if index >= found.len() {
+            return Task::none();
+        }
+        self.overlay = None;
+        self.handle(found.swap_remove(index).message)
+    }
+
     fn accept(&mut self, shift: bool) -> Task<Message> {
         let message = match &self.overlay {
             Some(Overlay::Rename(name)) => {
@@ -378,6 +420,7 @@ impl App {
                 Message::CloseOverlay
             }
             Some(Overlay::ConfirmClose { .. }) => Message::ConfirmClose,
+            Some(Overlay::Palette { selected, .. }) => Message::RunAction(*selected),
             Some(Overlay::Search { .. }) if shift => Message::SearchNext(Direction::Right),
             Some(Overlay::Search { .. }) => Message::SearchNext(Direction::Left),
             None => return Task::none(),
@@ -616,7 +659,14 @@ impl App {
             Command::Search => {
                 self.overlay = Some(Overlay::Search {
                     text: String::new(),
-                    found: false,
+                    results: Results::default(),
+                });
+                return widget::operation::focus(OVERLAY_INPUT);
+            }
+            Command::Palette => {
+                self.overlay = Some(Overlay::Palette {
+                    text: String::new(),
+                    selected: 0,
                 });
                 return widget::operation::focus(OVERLAY_INPUT);
             }
@@ -748,6 +798,8 @@ fn overlay_key(event: &iced::Event) -> Option<Message> {
     match key {
         keyboard::Key::Named(Named::Escape) => Some(Message::CloseOverlay),
         keyboard::Key::Named(Named::Enter) => Some(Message::Accept(modifiers.shift())),
+        keyboard::Key::Named(Named::ArrowDown) => Some(Message::MoveChoice(true)),
+        keyboard::Key::Named(Named::ArrowUp) => Some(Message::MoveChoice(false)),
         _ => None,
     }
 }

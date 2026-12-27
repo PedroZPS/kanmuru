@@ -3,13 +3,16 @@
 //! diferencia de unas filas guardadas aparte, se mueven con el texto al
 //! desplazarse o cambiar el tamaño.
 
+use std::time::Duration;
+
 use alacritty_terminal::grid::Dimensions;
 use alacritty_terminal::index::{Column, Line, Point};
 use alacritty_terminal::term::Term;
 use alacritty_terminal::term::cell::{Cell, Flags};
 
-/// Fila en la que empieza el prompt. Puede acabar en `?N`: las líneas que
-/// ocupaba el comando anterior.
+/// Fila en la que empieza el prompt. Puede acabar en `?N,E,T`, sobre el comando
+/// anterior: las líneas que ocupaba, su código de salida y los milisegundos que
+/// ha tardado. Los dos últimos faltan si no se ejecutó nada.
 const START: &str = "terminal:command";
 /// Fila en la que se escribe el comando.
 const INPUT: &str = "terminal:input";
@@ -20,6 +23,79 @@ pub struct CommandBlock {
     pub start: Line,
     /// Primera y última línea de la salida.
     pub output: (Line, Line),
+}
+
+/// Cómo ha terminado un comando.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Outcome {
+    pub status: i32,
+    pub elapsed: Duration,
+}
+
+impl Outcome {
+    /// Interrumpirlo con Ctrl+C es a propósito, no un fallo.
+    pub fn failed(self) -> bool {
+        const INTERRUPTED: i32 = 130;
+        self.status != 0 && self.status != INTERRUPTED
+    }
+
+    /// Lo que merece la pena contar, si hay algo.
+    pub fn summary(self) -> Option<String> {
+        const LONG: Duration = Duration::from_secs(3);
+        const NOTICEABLE: Duration = Duration::from_secs(1);
+        let elapsed = describe(self.elapsed);
+        if !self.failed() {
+            return (self.elapsed >= LONG).then_some(elapsed);
+        }
+        let failure = format!("falló ({})", self.status);
+        Some(if self.elapsed >= NOTICEABLE {
+            format!("{failure} · {elapsed}")
+        } else {
+            failure
+        })
+    }
+}
+
+/// Un comando terminado que se ve, al menos en parte.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Finished {
+    /// Fila en la que empieza, si está a la vista.
+    pub start: Option<Line>,
+    /// Fila en la que empieza el siguiente.
+    pub end: Line,
+    pub outcome: Outcome,
+}
+
+pub fn finished_in_view<T>(term: &Term<T>) -> Vec<Finished> {
+    let top = Line(-(term.grid().display_offset() as i32));
+    let bottom: Line = top + term.screen_lines() - 1;
+    let visible = (top.0..=bottom.0).map(Line);
+    let mut start = None;
+    let mut finished = Vec::new();
+    // El final del último puede quedar por debajo de la pantalla.
+    for line in visible.chain(nearest(term, bottom, false)) {
+        let Some(Mark::Start { previous }) = mark(first_cell(term, line)) else {
+            continue;
+        };
+        if let Some(outcome) = previous.outcome {
+            finished.push(Finished {
+                start,
+                end: line,
+                outcome,
+            });
+        }
+        start = Some(line);
+    }
+    finished
+}
+
+fn describe(elapsed: Duration) -> String {
+    let seconds = elapsed.as_secs();
+    match seconds {
+        0..60 => format!("{:.1} s", elapsed.as_secs_f32()).replace('.', ","),
+        60..3600 => format!("{} min {} s", seconds / 60, seconds % 60),
+        _ => format!("{} h {} min", seconds / 3600, seconds % 3600 / 60),
+    }
 }
 
 pub fn starts_at(cell: &Cell) -> bool {
@@ -33,7 +109,7 @@ pub fn block_at<T>(term: &Term<T>, line: Line) -> Option<CommandBlock> {
         .map(Line)
         .find(|line| starts_at(first_cell(term, *line)))?;
     let next = lines_after(term, start).find_map(|line| match mark(first_cell(term, line)) {
-        Some(Mark::Start { previous_lines }) => Some((line, previous_lines)),
+        Some(Mark::Start { previous }) => Some((line, previous.lines)),
         _ => None,
     });
     let (end, command_lines) = match next {
@@ -81,8 +157,30 @@ pub fn nearest<T>(term: &Term<T>, from: Line, above: bool) -> Option<Line> {
 }
 
 enum Mark {
-    Start { previous_lines: usize },
+    Start { previous: Previous },
     Input,
+}
+
+/// Lo que una marca cuenta del comando anterior.
+struct Previous {
+    lines: usize,
+    outcome: Option<Outcome>,
+}
+
+impl Previous {
+    fn parse(text: &str) -> Self {
+        let mut fields = text.split(',');
+        let lines = fields.next().and_then(|lines| lines.parse().ok());
+        let status = fields.next().and_then(|status| status.parse().ok());
+        let elapsed = fields.next().and_then(|elapsed| elapsed.parse().ok());
+        Self {
+            lines: lines.unwrap_or(1),
+            outcome: status.zip(elapsed).map(|(status, elapsed)| Outcome {
+                status,
+                elapsed: Duration::from_millis(elapsed),
+            }),
+        }
+    }
 }
 
 fn mark(cell: &Cell) -> Option<Mark> {
@@ -91,11 +189,8 @@ fn mark(cell: &Cell) -> Option<Mark> {
         return Some(Mark::Input);
     }
     let rest = link.uri().strip_prefix(START)?;
-    let previous_lines = rest
-        .strip_prefix('?')
-        .and_then(|lines| lines.parse().ok())
-        .unwrap_or(1);
-    Some(Mark::Start { previous_lines })
+    let previous = Previous::parse(rest.strip_prefix('?').unwrap_or_default());
+    Some(Mark::Start { previous })
 }
 
 fn first_cell<T>(term: &Term<T>, line: Line) -> &Cell {
@@ -182,6 +277,31 @@ mod tests {
         assert!(above < Line(0));
         assert_eq!(nearest(&term, above, false), Some(above + 3));
         assert_eq!(nearest(&term, term.topmost_line(), true), None);
+    }
+
+    #[test]
+    fn a_mark_tells_how_the_previous_command_ended() {
+        let end = marked(&format!("{START}?1,101,4200"), " ");
+        let term = term(&format!("{}x\nerror\n{end}", prompt(1)));
+        let finished = finished_in_view(&term);
+        assert_eq!(finished.len(), 1);
+        assert_eq!(finished[0].start, Some(Line(0)));
+        assert_eq!(finished[0].end, Line(4));
+        let summary = finished[0].outcome.summary();
+        assert_eq!(summary.as_deref(), Some("falló (101) · 4,2 s"));
+    }
+
+    #[test]
+    fn only_failures_and_long_commands_have_a_summary() {
+        let summary = |status, millis| {
+            let elapsed = Duration::from_millis(millis);
+            Outcome { status, elapsed }.summary()
+        };
+        assert_eq!(summary(0, 2900), None);
+        assert_eq!(summary(130, 500), None);
+        assert_eq!(summary(1, 20).as_deref(), Some("falló (1)"));
+        assert_eq!(summary(0, 72_000).as_deref(), Some("1 min 12 s"));
+        assert_eq!(summary(0, 7_500_000).as_deref(), Some("2 h 5 min"));
     }
 
     #[test]

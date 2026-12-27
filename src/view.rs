@@ -1,21 +1,18 @@
-use alacritty_terminal::index::Direction;
-use iced::border::bottom;
 use iced::widget::pane_grid::Pane;
-use iced::widget::{
-    center_x, column, container, hover, mouse_area, opaque, pane_grid, right, row, space, stack,
-    text, text_input,
-};
-use iced::{Border, Center, Color, Element, Fill};
+use iced::widget::{column, container, hover, pane_grid, right, row, space, stack, text};
+use iced::{Center, Element, Fill, Rectangle, Size};
 
-use crate::app::{App, Message, OVERLAY_INPUT, Overlay, Session};
-use crate::backdrop::{self, Backdrop};
+use crate::app::{App, Message, Overlay, Session};
+use crate::backdrop::Backdrop;
+use crate::overlays::overlay;
 use crate::palette::Palette;
 use crate::scrollbar::Scrollbar;
 use crate::settings_panel::settings_panel;
-use crate::tabs::Tab;
+use crate::tab_list::{SIDE_WIDTH, side_tabs};
+use crate::tabs::{Tab, Tabs};
 use crate::terminal_view::TerminalView;
-use crate::title_bar::{resize_edges, title_bar};
-use crate::widgets::{LABEL_SIZE, RADIUS, dialog_button, flat_button, surface};
+use crate::title_bar::{self, resize_edges, title_bar};
+use crate::widgets::{LABEL_SIZE, flat_button, surface};
 
 const BAR_PADDING: f32 = 6.0;
 const MAX_LEEWAY: f32 = 6.0;
@@ -26,29 +23,8 @@ pub fn app(app: &App) -> Element<'_, Message> {
         .notice
         .as_deref()
         .map(|message| notice(message, palette));
-    let bar = app.tabs.as_ref().map(|tabs| title_bar(app, tabs));
-    let panes = app.tabs.as_ref().map(|tabs| panes(app, tabs.active()));
-    let settings = app
-        .settings
-        .as_deref()
-        .map(|fonts| settings_panel(&app.config, fonts, palette));
-    let overlay = app
-        .overlay
-        .as_ref()
-        .map(|overlay| overlay_view(overlay, palette));
-    let (dialog, overlay) = match overlay {
-        Some(OverlayView::Dialog(dialog)) => (Some(dialog), None),
-        Some(OverlayView::Bar(bar)) => (None, Some(bar)),
-        None => (None, None),
-    };
-
     let floating = app.draws_window_buttons() && !app.maximized;
-    let content = column![
-        notice,
-        bar,
-        stack![row![panes, settings], dialog].height(Fill),
-        overlay
-    ];
+    let content = column![notice, app.tabs.as_ref().map(|tabs| workspace(app, tabs)),];
     let background = Backdrop {
         color: palette.background().scale_alpha(app.config.opacity),
         outline: floating.then(|| palette.foreground().scale_alpha(0.15)),
@@ -59,6 +35,45 @@ pub fn app(app: &App) -> Element<'_, Message> {
         floating.then(resize_edges)
     ]
     .into()
+}
+
+/// Las pestañas, los paneles de la actual y lo que flota encima.
+fn workspace<'a>(app: &'a App, tabs: &'a Tabs<Session>) -> Element<'a, Message> {
+    let side = app.config.side_tabs;
+    let size = Size::new(
+        app.window_size.width - if side { SIDE_WIDTH } else { 0.0 },
+        app.window_size.height - title_bar::HEIGHT,
+    );
+    let tab = tabs.active();
+    let settings = app
+        .settings
+        .as_deref()
+        .map(|fonts| settings_panel(&app.config, fonts, &app.appearance.palette, size.height));
+    let overlay = overlay(app, focused_area(tab, size), size.width);
+    let content = column![
+        title_bar(app, tabs),
+        stack![panes(app, tab), settings, overlay].height(Fill),
+    ];
+    let system_buttons = if cfg!(target_os = "macos") {
+        title_bar::HEIGHT
+    } else {
+        0.0
+    };
+    row![side.then(|| side_tabs(app, tabs, system_buttons)), content,].into()
+}
+
+/// Sitio que ocupa el panel con el foco.
+fn focused_area(tab: &Tab<Session>, size: Size) -> Rectangle {
+    let whole = Rectangle::with_size(size);
+    if tab.is_maximized() {
+        return whole;
+    }
+    tab.panes()
+        .layout()
+        .pane_regions(0.0, 0.0, size)
+        .get(&tab.focus())
+        .copied()
+        .unwrap_or(whole)
 }
 
 fn panes<'a>(app: &'a App, tab: &'a Tab<Session>) -> Element<'a, Message> {
@@ -78,7 +93,9 @@ fn panes<'a>(app: &'a App, tab: &'a Tab<Session>) -> Element<'a, Message> {
             Message::OpenLink,
         )
         .dimmed(!focused)
-        .corner_taken(!single);
+        .corner_taken(!single)
+        .margin(padding)
+        .searching(focused && matches!(app.overlay, Some(Overlay::Search { .. })));
         let scrollbar = Scrollbar::new(&session.terminal, palette);
         let terminal = container(Element::from(view)).padding(padding);
 
@@ -122,119 +139,6 @@ fn close_button<'a>(pane: Pane, palette: &Palette) -> Element<'a, Message> {
     right(container(button).style(move |_| style))
         .padding([8, 18])
         .into()
-}
-
-enum OverlayView<'a> {
-    /// Pegada abajo, sin tapar la terminal.
-    Bar(Element<'a, Message>),
-    /// Encima de la terminal, para lo que no debe pasar desapercibido.
-    Dialog(Element<'a, Message>),
-}
-
-fn overlay_view<'a>(overlay: &'a Overlay, palette: &Palette) -> OverlayView<'a> {
-    let color = palette.foreground();
-    let label = |content| text(content).size(LABEL_SIZE).color(color);
-
-    let content = match overlay {
-        Overlay::Search { text, found } => {
-            let missing = !found && !text.is_empty();
-            row![
-                text_input("Buscar", text)
-                    .id(OVERLAY_INPUT)
-                    .size(LABEL_SIZE)
-                    .on_input(Message::Search),
-                missing.then(|| label("Sin resultados".to_owned())),
-                flat_button("↑", color, Message::SearchNext(Direction::Left)),
-                flat_button("↓", color, Message::SearchNext(Direction::Right)),
-                flat_button("×", color, Message::CloseOverlay),
-            ]
-        }
-        Overlay::Rename(name) => row![
-            text_input("Nombre de la pestaña; vacío para el automático", name)
-                .id(OVERLAY_INPUT)
-                .size(LABEL_SIZE)
-                .on_input(Message::EditName),
-            flat_button("Guardar (Enter)", color, Message::Accept(false)),
-            flat_button("Cancelar (Esc)", color, Message::CloseOverlay),
-        ],
-        Overlay::ConfirmClose { program, .. } => {
-            return OverlayView::Dialog(confirm_close(program, palette));
-        }
-    };
-
-    let surface = surface(palette);
-    let bar = container(
-        container(content.spacing(6).align_y(Center))
-            .padding(BAR_PADDING)
-            .style(move |_| surface),
-    )
-    .padding(BAR_PADDING);
-    OverlayView::Bar(bar.into())
-}
-
-/// Atenúa la terminal para que se vea la pregunta sin colores de alarma. Un clic
-/// fuera del cuadro cancela.
-fn confirm_close<'a>(program: &str, palette: &Palette) -> Element<'a, Message> {
-    const TITLE_SIZE: f32 = 15.0;
-    const WIDTH: f32 = 360.0;
-    const DIMMING: f32 = 0.45;
-
-    let color = palette.foreground();
-    let cancel = dialog_button(
-        "Cancelar",
-        "Esc",
-        color.scale_alpha(0.08),
-        color,
-        Message::CloseOverlay,
-    );
-    let close = dialog_button(
-        "Cerrar",
-        "Enter",
-        palette.accent(),
-        palette.background(),
-        Message::ConfirmClose,
-    );
-    let question = column![
-        text(format!("¿Cerrar y detener «{program}»?"))
-            .size(TITLE_SIZE)
-            .color(color),
-        text("Todavía está en marcha.")
-            .size(LABEL_SIZE)
-            .color(color.scale_alpha(0.6)),
-    ]
-    .spacing(6);
-    let content = column![question, row![cancel, close].spacing(8)].spacing(20);
-
-    let style = container::Style {
-        // Va sobre la terminal: el texto de debajo no debe transparentarse.
-        background: Some(
-            Color {
-                a: 1.0,
-                ..palette.surface()
-            }
-            .into(),
-        ),
-        border: Border::default()
-            .rounded(2.0 * RADIUS)
-            .color(color.scale_alpha(0.15))
-            .width(1.0),
-        ..Default::default()
-    };
-    let card = container(content)
-        .padding(20)
-        .width(WIDTH)
-        .style(move |_| style);
-    let dimming = palette.background().scale_alpha(DIMMING);
-    let dimmed = center_x(opaque(card))
-        .height(Fill)
-        .padding(48)
-        .style(move |_| container::Style {
-            background: Some(dimming.into()),
-            // Las esquinas de abajo son las de la ventana.
-            border: Border::default().rounded(bottom(backdrop::RADIUS)),
-            ..Default::default()
-        });
-    opaque(mouse_area(dimmed).on_press(Message::CloseOverlay))
 }
 
 fn notice<'a>(message: &'a str, palette: &Palette) -> Element<'a, Message> {

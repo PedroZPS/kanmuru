@@ -17,7 +17,7 @@ use alacritty_terminal::tty;
 use alacritty_terminal::vte::ansi::{CursorShape, CursorStyle};
 use iced::futures::channel::mpsc::{self, UnboundedReceiver, UnboundedSender};
 
-use crate::commands::{self, CommandBlock};
+use crate::commands::{self, CommandBlock, Finished};
 use crate::config::Cursor;
 use crate::palette::Palette;
 use crate::{input, links, process};
@@ -45,6 +45,13 @@ pub struct Launch {
     pub cursor: Cursor,
 }
 
+/// Resultados de una búsqueda y cuál se está viendo, contando desde arriba.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Results {
+    pub position: usize,
+    pub total: usize,
+}
+
 /// Qué parte del historial se está viendo, en líneas.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Scrollback {
@@ -57,7 +64,7 @@ pub struct Scrollback {
 }
 
 struct Search {
-    pattern: RegexSearch,
+    pattern: RefCell<RegexSearch>,
     current: Option<Match>,
 }
 
@@ -191,47 +198,59 @@ impl Terminal {
         self.with_term(|term| commands::output_text(term, block))
     }
 
+    /// Comandos terminados que se ven, para señalar cómo acabaron.
+    pub fn finished_commands(&self) -> Vec<Finished> {
+        self.with_term(|term| {
+            if term.mode().contains(TermMode::ALT_SCREEN) {
+                Vec::new()
+            } else {
+                commands::finished_in_view(term)
+            }
+        })
+    }
+
     /// Primera y última celda de cada dirección que se ve en la pantalla.
     pub fn visible_links(&self) -> Vec<(Point, Point)> {
         let term = self.term.lock();
-        let top = Line(-(term.grid().display_offset() as i32));
-        let bottom = top + term.screen_lines() - 1;
-        // Una dirección larga puede empezar o acabar fuera de la pantalla.
-        let start = term.line_search_left(Point::new(top, Column(0)));
-        let end = term.line_search_right(Point::new(bottom, term.last_column()));
-        let pattern = &mut self.link_pattern.borrow_mut();
-        RegexIter::new(start, end, Direction::Right, &term, pattern)
-            .map(|found| {
-                let text = term.bounds_to_string(*found.start(), *found.end());
+        visible_matches(&term, &mut self.link_pattern.borrow_mut())
+            .into_iter()
+            .map(|(start, end)| {
+                let text = term.bounds_to_string(start, end);
                 let extra = text.chars().count() - links::trim(&text).chars().count();
-                let last = found.end().sub(&*term, Boundary::Grid, extra);
-                (*found.start(), last)
+                (start, end.sub(&*term, Boundary::Grid, extra))
             })
             .collect()
     }
 
+    /// Primera y última celda de cada resultado de la búsqueda que se ve.
+    pub fn visible_results(&self) -> Vec<(Point, Point)> {
+        self.search.as_ref().map_or_else(Vec::new, |search| {
+            visible_matches(&self.term.lock(), &mut search.pattern.borrow_mut())
+        })
+    }
+
     /// Busca un texto literal, empezando por lo más reciente, y lo selecciona.
     /// Distingue mayúsculas solo si el texto las tiene.
-    pub fn search(&mut self, text: &str) -> bool {
+    pub fn search(&mut self, text: &str) -> Results {
         self.search = None;
         self.term.lock().selection = None;
         if text.is_empty() {
-            return false;
+            return Results::default();
         }
         let Ok(pattern) = pattern(&escape_regex(text)) else {
-            return false;
+            return Results::default();
         };
         self.search = Some(Search {
-            pattern,
+            pattern: RefCell::new(pattern),
             current: None,
         });
         self.search_next(Direction::Left)
     }
 
     /// Pasa a la coincidencia anterior (`Left`) o siguiente (`Right`).
-    pub fn search_next(&mut self, direction: Direction) -> bool {
+    pub fn search_next(&mut self, direction: Direction) -> Results {
         let Some(search) = &mut self.search else {
-            return false;
+            return Results::default();
         };
         let mut term = self.term.lock();
         let end = Point::new(term.bottommost_line(), term.last_column());
@@ -241,15 +260,25 @@ impl Terminal {
             (Some(found), Direction::Right) => found.end().add(&*term, Boundary::None, 1),
         };
 
-        let found = term.search_next(&mut search.pattern, origin, direction, Side::Left, None);
-        if let Some(found) = &found {
-            term.scroll_to_point(*found.start());
-            let mut selection = Selection::new(SelectionType::Simple, *found.start(), Side::Left);
-            selection.update(*found.end(), Side::Right);
-            term.selection = Some(selection);
+        let pattern = search.pattern.get_mut();
+        search.current = term.search_next(pattern, origin, direction, Side::Left, None);
+        let Some(found) = &search.current else {
+            return Results::default();
+        };
+        term.scroll_to_point(*found.start());
+        let mut selection = Selection::new(SelectionType::Simple, *found.start(), Side::Left);
+        selection.update(*found.end(), Side::Right);
+        term.selection = Some(selection);
+
+        let start = Point::new(term.topmost_line(), Column(0));
+        let mut results = Results::default();
+        for other in RegexIter::new(start, end, Direction::Right, &term, pattern) {
+            results.total += 1;
+            if other.start() <= found.start() {
+                results.position += 1;
+            }
         }
-        search.current = found;
-        search.current.is_some()
+        results
     }
 
     pub fn with_term<T>(&self, read: impl FnOnce(&Term<Listener>) -> T) -> T {
@@ -348,6 +377,18 @@ fn options(cursor: Cursor) -> term::Config {
     }
 }
 
+/// Primera y última celda de lo que encaja y se ve en la pantalla.
+fn visible_matches(term: &Term<Listener>, pattern: &mut RegexSearch) -> Vec<(Point, Point)> {
+    let top = Line(-(term.grid().display_offset() as i32));
+    let bottom = top + term.screen_lines() - 1;
+    // Una línea larga puede empezar o acabar fuera de la pantalla.
+    let start = term.line_search_left(Point::new(top, Column(0)));
+    let end = term.line_search_right(Point::new(bottom, term.last_column()));
+    RegexIter::new(start, end, Direction::Right, term, pattern)
+        .map(|found| (*found.start(), *found.end()))
+        .collect()
+}
+
 fn pattern(regex: &str) -> io::Result<RegexSearch> {
     RegexSearch::new(regex).map_err(io::Error::other)
 }
@@ -432,6 +473,17 @@ mod tests {
     }
 
     #[test]
+    fn search_counts_every_result_and_places_the_current_one() {
+        let mut terminal = terminal("uno\r\nuno uno\r\ndos");
+        let results = |position, total| Results { position, total };
+        assert_eq!(terminal.search("uno"), results(3, 3));
+        assert_eq!(terminal.search_next(Direction::Left), results(2, 3));
+        assert_eq!(terminal.search_next(Direction::Right), results(3, 3));
+        assert_eq!(terminal.visible_results().len(), 3);
+        assert_eq!(terminal.search("tres"), results(0, 0));
+    }
+
+    #[test]
     fn search_goes_from_the_newest_match_to_the_oldest_and_wraps() {
         let mut terminal = terminal("uno a.b\r\ndos a.b\r\ntres axb");
         let line = |terminal: &Terminal| {
@@ -443,13 +495,13 @@ mod tests {
             })
         };
 
-        assert!(terminal.search("a.b"));
+        assert_ne!(terminal.search("a.b"), Results::default());
         assert_eq!(line(&terminal), Some(1));
-        assert!(terminal.search_next(Direction::Left));
+        assert_ne!(terminal.search_next(Direction::Left), Results::default());
         assert_eq!(line(&terminal), Some(0));
-        assert!(terminal.search_next(Direction::Left));
+        assert_ne!(terminal.search_next(Direction::Left), Results::default());
         assert_eq!(line(&terminal), Some(1));
-        assert!(terminal.search_next(Direction::Right));
+        assert_ne!(terminal.search_next(Direction::Right), Results::default());
         assert_eq!(line(&terminal), Some(0));
         assert_eq!(terminal.selected_text().as_deref(), Some("a.b"));
     }
@@ -459,16 +511,16 @@ mod tests {
         let content: String = (0..500).map(|n| format!("linea {n}\r\n")).collect();
         let mut terminal = terminal(&content);
 
-        assert!(terminal.search("linea 12"));
+        assert_ne!(terminal.search("linea 12"), Results::default());
         assert!(terminal.with_term(|term| term.grid().display_offset()) > 0);
     }
 
     #[test]
     fn search_without_matches_says_so() {
         let mut terminal = terminal("hola");
-        assert!(!terminal.search("adios"));
-        assert!(!terminal.search(""));
-        assert!(!terminal.search_next(Direction::Left));
+        assert_eq!(terminal.search("adios"), Results::default());
+        assert_eq!(terminal.search(""), Results::default());
+        assert_eq!(terminal.search_next(Direction::Left), Results::default());
     }
 
     #[test]
