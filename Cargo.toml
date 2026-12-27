@@ -2,6 +2,7 @@
 name = "terminal"
 version = "0.1.0"
 edition = "2024"
+description = "Terminal ligera con pestañas y paneles"
 
 [lints.rust]
 unsafe_code = "forbid"
@@ -22,3 +23,16 @@ toml = "1.2.3"
 [profile.release]
 lto = "thin"
 strip = true
+
+[package.metadata.deb]
+maintainer = "PedroZPS <PedroZPS@users.noreply.github.com>"
+copyright = "2026, PedroZPS"
+section = "utils"
+extended-description = "Pestañas, paneles divididos, transparencia y copia al seleccionar."
+# winit abre estas librerías al arrancar, así que `$auto` no las detecta.
+depends = "$auto, libx11-6, libx11-xcb1, libxcb1, libxcursor1, libxi6, libxkbcommon0, libxkbcommon-x11-0"
+assets = [
+    ["target/release/terminal", "usr/bin/", "755"],
+    ["assets/terminal.desktop", "usr/share/applications/", "644"],
+    ["assets/icon.svg", "usr/share/icons/hicolor/scalable/apps/terminal-ligera.svg", "644"],
+]

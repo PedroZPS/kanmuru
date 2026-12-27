@@ -1,8 +1,11 @@
+use alacritty_terminal::index::Direction;
 use iced::widget::text::Wrapping;
-use iced::widget::{Button, Row, button, column, container, pane_grid, row, space, text};
+use iced::widget::{
+    Button, Row, button, column, container, pane_grid, row, space, text, text_input,
+};
 use iced::{Border, Center, Color, Element, Fill, Theme};
 
-use crate::app::{App, Message, Session};
+use crate::app::{App, Message, Overlay, SEARCH_INPUT, Session, Target};
 use crate::palette::Palette;
 use crate::tabs::{Tab, Tabs};
 use crate::terminal_view::TerminalView;
@@ -21,7 +24,11 @@ pub fn app(app: &App) -> Element<'_, Message> {
     };
 
     let bar = (tabs.all().len() > 1).then(|| tab_bar(tabs, &app.appearance.palette));
-    column![notice, bar, panes(app, tabs.active())].into()
+    let overlay = app
+        .overlay
+        .as_ref()
+        .map(|overlay| overlay_bar(overlay, &app.appearance.palette));
+    column![notice, bar, panes(app, tabs.active()), overlay].into()
 }
 
 fn panes<'a>(app: &'a App, tab: &'a Tab<Session>) -> Element<'a, Message> {
@@ -30,7 +37,13 @@ fn panes<'a>(app: &'a App, tab: &'a Tab<Session>) -> Element<'a, Message> {
 
     pane_grid(tab.panes(), |pane, session, _| {
         let active = pane == tab.focus();
-        let view = TerminalView::new(&session.terminal, &app.appearance, active, Message::Command);
+        let view = TerminalView::new(
+            &session.terminal,
+            &app.appearance,
+            active && app.overlay.is_none(),
+            Message::Command,
+            Message::OpenLink,
+        );
         let color = match (single, active) {
             (true, _) => Color::TRANSPARENT,
             (false, true) => palette.accent(),
@@ -67,7 +80,7 @@ fn tab_bar<'a>(tabs: &'a Tabs<Session>, palette: &'a Palette) -> Element<'a, Mes
 
         container(row![
             flat_button(tab_label(title), color, Message::SelectTab(index)).width(Fill),
-            flat_button("×", color, Message::CloseTab(index)),
+            flat_button("×", color, Message::Close(Target::Tab(index))),
         ])
         .max_width(MAX_TAB_WIDTH)
         .clip(true)
@@ -78,6 +91,44 @@ fn tab_bar<'a>(tabs: &'a Tabs<Session>, palette: &'a Palette) -> Element<'a, Mes
         .into()
     });
     Row::with_children(entries).into()
+}
+
+fn overlay_bar<'a>(overlay: &'a Overlay, palette: &Palette) -> Element<'a, Message> {
+    let color = palette.foreground();
+    let label = |content| text(content).size(LABEL_SIZE).color(color);
+
+    let content = match overlay {
+        Overlay::Search { text, found } => {
+            let missing = !found && !text.is_empty();
+            row![
+                text_input("Buscar", text)
+                    .id(SEARCH_INPUT)
+                    .size(LABEL_SIZE)
+                    .on_input(Message::Search),
+                missing.then(|| label("Sin resultados".to_owned())),
+                flat_button("↑", color, Message::SearchNext(Direction::Left)),
+                flat_button("↓", color, Message::SearchNext(Direction::Right)),
+                flat_button("×", color, Message::CloseOverlay),
+            ]
+        }
+        Overlay::ConfirmClose { program, .. } => row![
+            label(format!(
+                "«{program}» sigue en marcha. ¿Cerrar de todos modos?"
+            )),
+            space().width(Fill),
+            flat_button("Cerrar (Enter)", color, Message::ConfirmClose),
+            flat_button("Cancelar (Esc)", color, Message::CloseOverlay),
+        ],
+    };
+
+    let background = palette.selection().into();
+    container(content.spacing(6).align_y(Center))
+        .padding(PADDING * 1.5)
+        .style(move |_| container::Style {
+            background: Some(background),
+            ..Default::default()
+        })
+        .into()
 }
 
 fn notice(message: &str, color: Color) -> Element<'_, Message> {

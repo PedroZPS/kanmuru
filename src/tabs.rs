@@ -36,6 +36,10 @@ impl<T> Tab<T> {
     pub fn focused(&self) -> Option<&T> {
         self.panes.get(self.focus)
     }
+
+    pub fn iter(&self) -> impl Iterator<Item = &T> {
+        self.panes.iter().map(|(_, content)| content)
+    }
 }
 
 impl<T> Tabs<T> {
@@ -60,6 +64,15 @@ impl<T> Tabs<T> {
 
     fn active_mut(&mut self) -> &mut Tab<T> {
         &mut self.tabs[self.active]
+    }
+
+    pub fn focused_mut(&mut self) -> Option<&mut T> {
+        let tab = self.active_mut();
+        tab.panes.get_mut(tab.focus)
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = &T> {
+        self.tabs.iter().flat_map(Tab::iter)
     }
 
     pub fn iter_mut(&mut self) -> impl Iterator<Item = &mut T> {

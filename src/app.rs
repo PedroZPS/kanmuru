@@ -1,21 +1,41 @@
 use std::path::PathBuf;
 
+use alacritty_terminal::index::Direction;
+use iced::keyboard::{self, key::Named};
 use iced::widget::pane_grid::{Pane, ResizeEvent};
-use iced::{Font, Size, Task, Theme, window};
+use iced::{Font, Size, Subscription, Task, Theme, widget, window};
 
-use crate::config::Config;
-use crate::keymap::Command;
+use crate::config::{Config, FONT_SIZES};
+use crate::keymap::{Command, Zoom};
+use crate::links;
 use crate::tabs::{Closed, Tabs};
 use crate::terminal::{Event, Launch, Terminal, Update};
 use crate::terminal_view::Appearance;
 use crate::view;
 
+pub const SEARCH_INPUT: &str = "search";
+
 pub struct App {
     pub tabs: Option<Tabs<Session>>,
     pub appearance: Appearance,
     pub notice: Option<String>,
+    pub overlay: Option<Overlay>,
     config: Config,
     next_id: u64,
+}
+
+/// Barra que se queda con el teclado hasta que se cierra.
+pub enum Overlay {
+    Search { text: String, found: bool },
+    ConfirmClose { target: Target, program: String },
+}
+
+/// Lo que se va a cerrar.
+#[derive(Debug, Clone, Copy)]
+pub enum Target {
+    Pane,
+    Tab(usize),
+    Window,
 }
 
 /// Un shell abierto y el título que ha pedido.
@@ -30,7 +50,14 @@ pub enum Message {
     Terminal(u64, Event),
     Command(Command),
     SelectTab(usize),
-    CloseTab(usize),
+    Close(Target),
+    ConfirmClose,
+    Search(String),
+    SearchNext(Direction),
+    CloseOverlay,
+    /// Enter en la barra abierta; el valor indica si iba con Shift.
+    Accept(bool),
+    OpenLink(String),
     FocusPane(Pane),
     ResizePane(ResizeEvent),
     DismissNotice,
@@ -48,9 +75,13 @@ pub fn run() -> iced::Result {
             text_color: app.appearance.palette.foreground(),
         })
         .theme(Theme::Dark)
+        .subscription(App::subscription)
         .window(window::Settings {
             size: Size::new(900.0, 560.0),
             transparent: true,
+            // Lo decide la aplicación, que antes avisa si hay algo en marcha.
+            exit_on_close_request: false,
+            platform_specific: platform_settings(),
             ..Default::default()
         })
         .run()
@@ -63,6 +94,7 @@ impl App {
             tabs: None,
             appearance: appearance(&config),
             notice,
+            overlay: None,
             config,
             next_id: 0,
         };
@@ -80,25 +112,112 @@ impl App {
         self.tabs.as_ref()?.active().focused()
     }
 
-    fn update(&mut self, message: Message) -> Task<Message> {
-        if let Message::DismissNotice = message {
-            self.notice = None;
-            return Task::none();
+    fn subscription(&self) -> Subscription<Message> {
+        let close = window::close_requests().map(|_| Message::Close(Target::Window));
+        if self.overlay.is_none() {
+            return close;
         }
-        let Some(tabs) = &mut self.tabs else {
-            return Task::none();
-        };
+        Subscription::batch([
+            close,
+            iced::event::listen_with(|event, _, _| overlay_key(&event)),
+        ])
+    }
 
+    fn update(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::Terminal(id, event) => return self.on_terminal(id, event),
             Message::Command(command) => return self.on_command(command),
-            Message::SelectTab(index) => tabs.select(index),
-            Message::CloseTab(index) => return exit_if_last(tabs.close_tab(index)),
-            Message::FocusPane(pane) => tabs.focus(pane),
-            Message::ResizePane(ResizeEvent { split, ratio }) => tabs.resize(split, ratio),
-            Message::DismissNotice => {}
+            Message::SelectTab(index) => {
+                self.overlay = None;
+                self.with_tabs(|tabs| tabs.select(index));
+            }
+            Message::FocusPane(pane) => {
+                self.overlay = None;
+                self.with_tabs(|tabs| tabs.focus(pane));
+            }
+            Message::ResizePane(ResizeEvent { split, ratio }) => {
+                self.with_tabs(|tabs| tabs.resize(split, ratio));
+            }
+            Message::Close(target) => return self.request_close(target),
+            Message::ConfirmClose => {
+                if let Some(Overlay::ConfirmClose { target, .. }) = self.overlay {
+                    return self.close(target);
+                }
+            }
+            Message::Search(text) => {
+                let found = self
+                    .focused_mut()
+                    .is_some_and(|session| session.terminal.search(&text));
+                self.overlay = Some(Overlay::Search { text, found });
+            }
+            Message::SearchNext(direction) => {
+                if let Some(session) = self.focused_mut() {
+                    session.terminal.search_next(direction);
+                }
+            }
+            Message::CloseOverlay => self.overlay = None,
+            Message::Accept(shift) => return self.accept(shift),
+            Message::OpenLink(link) => {
+                if let Err(error) = links::open(&link) {
+                    self.notice = Some(format!("No se pudo abrir {link}: {error}"));
+                }
+            }
+            Message::DismissNotice => self.notice = None,
         }
         Task::none()
+    }
+
+    fn with_tabs(&mut self, change: impl FnOnce(&mut Tabs<Session>)) {
+        if let Some(tabs) = &mut self.tabs {
+            change(tabs);
+        }
+    }
+
+    fn focused_mut(&mut self) -> Option<&mut Session> {
+        self.tabs.as_mut()?.focused_mut()
+    }
+
+    fn accept(&mut self, shift: bool) -> Task<Message> {
+        let message = match self.overlay {
+            Some(Overlay::ConfirmClose { .. }) => Message::ConfirmClose,
+            Some(Overlay::Search { .. }) if shift => Message::SearchNext(Direction::Right),
+            Some(Overlay::Search { .. }) => Message::SearchNext(Direction::Left),
+            None => return Task::none(),
+        };
+        self.update(message)
+    }
+
+    /// Cierra, o pregunta antes si se perdería un programa en marcha.
+    fn request_close(&mut self, target: Target) -> Task<Message> {
+        match self.running_program(target) {
+            Some(program) => {
+                self.overlay = Some(Overlay::ConfirmClose { target, program });
+                Task::none()
+            }
+            None => self.close(target),
+        }
+    }
+
+    fn running_program(&self, target: Target) -> Option<String> {
+        let tabs = self.tabs.as_ref()?;
+        let program = |session: &Session| session.terminal.running_program();
+        match target {
+            Target::Pane => tabs.active().focused().and_then(program),
+            Target::Tab(index) => tabs.all().get(index)?.iter().find_map(program),
+            Target::Window => tabs.iter().find_map(program),
+        }
+    }
+
+    fn close(&mut self, target: Target) -> Task<Message> {
+        self.overlay = None;
+        let Some(tabs) = &mut self.tabs else {
+            return iced::exit();
+        };
+        exit_if_last(match target {
+            Target::Pane => tabs.close_focused(),
+            Target::Tab(index) => tabs.close_tab(index),
+            Target::Window => Closed::Last,
+        })
     }
 
     fn on_terminal(&mut self, id: u64, event: Event) -> Task<Message> {
@@ -114,38 +233,53 @@ impl App {
             Update::None => {}
             Update::Title(title) => session.title = title.unwrap_or_else(default_title),
             Update::Copy(text) => return iced::clipboard::write(text),
-            Update::Exit => return exit_if_last(tabs.close_where(|session| session.id == id)),
+            Update::Exit => {
+                // Lo que se iba a cerrar puede haber cambiado de sitio.
+                self.overlay = None;
+                return exit_if_last(tabs.close_where(|session| session.id == id));
+            }
         }
         Task::none()
     }
 
     fn on_command(&mut self, command: Command) -> Task<Message> {
-        let directory = self
-            .focused()
-            .and_then(|session| session.terminal.directory());
-        let Some(tabs) = &mut self.tabs else {
-            return Task::none();
-        };
-
+        self.overlay = None;
         match command {
-            Command::NewTab => return self.open_in_tabs(directory, Tabs::open),
+            Command::NewTab => return self.open_in_tabs(Tabs::open),
             Command::Split(axis) => {
-                return self
-                    .open_in_tabs(directory, move |tabs, session| tabs.split(axis, session));
+                return self.open_in_tabs(move |tabs, session| tabs.split(axis, session));
             }
-            Command::ClosePane => return exit_if_last(tabs.close_focused()),
-            Command::NextTab => tabs.select_next(),
-            Command::PreviousTab => tabs.select_previous(),
-            Command::Focus(direction) => tabs.focus_adjacent(direction),
+            Command::ClosePane => return self.request_close(Target::Pane),
+            Command::Search => {
+                self.overlay = Some(Overlay::Search {
+                    text: String::new(),
+                    found: false,
+                });
+                return widget::operation::focus(SEARCH_INPUT);
+            }
+            Command::Zoom(zoom) => self.zoom(zoom),
+            Command::NextTab => self.with_tabs(Tabs::select_next),
+            Command::PreviousTab => self.with_tabs(Tabs::select_previous),
+            Command::Focus(direction) => self.with_tabs(|tabs| tabs.focus_adjacent(direction)),
         }
         Task::none()
     }
 
-    fn open_in_tabs(
-        &mut self,
-        directory: Option<PathBuf>,
-        place: impl FnOnce(&mut Tabs<Session>, Session),
-    ) -> Task<Message> {
+    fn zoom(&mut self, zoom: Zoom) {
+        let size = &mut self.appearance.font_size;
+        *size = match zoom {
+            Zoom::In => *size + 1.0,
+            Zoom::Out => *size - 1.0,
+            Zoom::Reset => self.config.font_size,
+        }
+        .clamp(*FONT_SIZES.start(), *FONT_SIZES.end());
+    }
+
+    /// Abre un shell en la carpeta del panel actual.
+    fn open_in_tabs(&mut self, place: impl FnOnce(&mut Tabs<Session>, Session)) -> Task<Message> {
+        let directory = self
+            .focused()
+            .and_then(|session| session.terminal.directory());
         self.open(directory, |app, session| {
             if let Some(tabs) = &mut app.tabs {
                 place(tabs, session);
@@ -187,8 +321,33 @@ impl App {
     }
 }
 
+/// El identificador une la ventana con su entrada del menú y su icono.
+#[cfg(target_os = "linux")]
+fn platform_settings() -> window::settings::PlatformSpecific {
+    window::settings::PlatformSpecific {
+        application_id: env!("CARGO_PKG_NAME").to_owned(),
+        ..Default::default()
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn platform_settings() -> window::settings::PlatformSpecific {
+    window::settings::PlatformSpecific::default()
+}
+
 fn default_title() -> String {
     "Terminal".to_owned()
+}
+
+fn overlay_key(event: &iced::Event) -> Option<Message> {
+    let iced::Event::Keyboard(keyboard::Event::KeyPressed { key, modifiers, .. }) = event else {
+        return None;
+    };
+    match key {
+        keyboard::Key::Named(Named::Escape) => Some(Message::CloseOverlay),
+        keyboard::Key::Named(Named::Enter) => Some(Message::Accept(modifiers.shift())),
+        _ => None,
+    }
 }
 
 fn exit_if_last(closed: Closed) -> Task<Message> {

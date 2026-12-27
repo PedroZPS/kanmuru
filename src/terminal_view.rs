@@ -40,6 +40,7 @@ pub struct TerminalView<'a, Message> {
     appearance: &'a Appearance,
     active: bool,
     on_command: fn(Command) -> Message,
+    on_link: fn(String) -> Message,
 }
 
 impl<'a, Message> TerminalView<'a, Message> {
@@ -49,18 +50,21 @@ impl<'a, Message> TerminalView<'a, Message> {
         appearance: &'a Appearance,
         active: bool,
         on_command: fn(Command) -> Message,
+        on_link: fn(String) -> Message,
     ) -> Self {
         Self {
             terminal,
             appearance,
             active,
             on_command,
+            on_link,
         }
     }
 }
 
 struct State {
     cell: Size,
+    font_size: f32,
     window_focused: bool,
     modifiers: Modifiers,
     pressed: Option<mouse::Button>,
@@ -74,6 +78,7 @@ impl State {
     fn new(appearance: &Appearance) -> Self {
         Self {
             cell: measure_cell(appearance),
+            font_size: appearance.font_size,
             window_focused: true,
             modifiers: Modifiers::empty(),
             pressed: None,
@@ -100,7 +105,12 @@ impl<Message> Widget<Message, Theme, Renderer> for TerminalView<'_, Message> {
 
     fn layout(&mut self, tree: &mut Tree, _: &Renderer, limits: &layout::Limits) -> layout::Node {
         let size = limits.max();
-        let cell = tree.state.downcast_ref::<State>().cell;
+        let state = tree.state.downcast_mut::<State>();
+        if state.font_size != self.appearance.font_size {
+            state.font_size = self.appearance.font_size;
+            state.cell = measure_cell(self.appearance);
+        }
+        let cell = state.cell;
         self.terminal.resize(WindowSize {
             num_cols: (size.width / cell.width).max(2.0) as u16,
             num_lines: (size.height / cell.height).max(1.0) as u16,
@@ -141,7 +151,7 @@ impl<Message> Widget<Message, Theme, Renderer> for TerminalView<'_, Message> {
                 };
                 position.is_some_and(|position| {
                     let pointer = Pointer::new(position, layout.bounds(), state.cell);
-                    self.on_mouse(state, event, pointer, clipboard)
+                    self.on_mouse(state, event, pointer, clipboard, shell)
                 })
             }
             _ => false,
@@ -155,14 +165,23 @@ impl<Message> Widget<Message, Theme, Renderer> for TerminalView<'_, Message> {
 
     fn mouse_interaction(
         &self,
-        _: &Tree,
+        tree: &Tree,
         layout: Layout<'_>,
         cursor: mouse::Cursor,
         _: &Rectangle,
         _: &Renderer,
     ) -> mouse::Interaction {
-        if !cursor.is_over(layout.bounds()) {
-            mouse::Interaction::None
+        let Some(position) = cursor.position_over(layout.bounds()) else {
+            return mouse::Interaction::None;
+        };
+        let state = tree.state.downcast_ref::<State>();
+        let on_link = || {
+            let pointer = Pointer::new(position, layout.bounds(), state.cell);
+            self.terminal.link_at(self.grid_point(pointer)).is_some()
+        };
+
+        if state.modifiers.command() && on_link() {
+            mouse::Interaction::Pointer
         } else if self.terminal.mode().intersects(TermMode::MOUSE_MODE) {
             mouse::Interaction::Idle
         } else {
@@ -250,6 +269,7 @@ impl<Message> TerminalView<'_, Message> {
         event: &mouse::Event,
         pointer: Pointer,
         clipboard: &mut dyn Clipboard,
+        shell: &mut Shell<'_, Message>,
     ) -> bool {
         let mode = self.terminal.mode();
         // Con Shift se puede seleccionar aunque el programa use el ratón.
@@ -260,6 +280,15 @@ impl<Message> TerminalView<'_, Message> {
                 self.terminal.write(bytes);
             }
         };
+
+        // Va antes que el programa: un enlace se abre aunque este use el ratón.
+        if state.modifiers.command()
+            && let mouse::Event::ButtonPressed(mouse::Button::Left) = event
+            && let Some(link) = self.terminal.link_at(self.grid_point(pointer))
+        {
+            shell.publish((self.on_link)(link));
+            return true;
+        }
 
         match event {
             mouse::Event::ButtonPressed(button) => {

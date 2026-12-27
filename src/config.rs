@@ -1,9 +1,12 @@
+use std::ops::RangeInclusive;
 use std::path::PathBuf;
 use std::{env, fs, io};
 
 use serde::Deserialize;
 
 use crate::palette::Palette;
+
+pub const FONT_SIZES: RangeInclusive<f32> = 6.0..=72.0;
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -55,8 +58,12 @@ impl Config {
         if !(0.0..=1.0).contains(&config.opacity) {
             return Err("opacity debe estar entre 0 y 1".to_owned());
         }
-        if !(6.0..=72.0).contains(&config.font_size) {
-            return Err("font_size debe estar entre 6 y 72".to_owned());
+        if !FONT_SIZES.contains(&config.font_size) {
+            return Err(format!(
+                "font_size debe estar entre {} y {}",
+                FONT_SIZES.start(),
+                FONT_SIZES.end()
+            ));
         }
         Ok(config)
     }

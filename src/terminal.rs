@@ -1,3 +1,4 @@
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::io;
 use std::path::PathBuf;
@@ -7,15 +8,16 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use alacritty_terminal::event::{EventListener, WindowSize};
 use alacritty_terminal::event_loop::{EventLoop, EventLoopSender, Msg};
 use alacritty_terminal::grid::{Dimensions, Scroll};
-use alacritty_terminal::index::{Point, Side};
+use alacritty_terminal::index::{Boundary, Direction, Point, Side};
 use alacritty_terminal::selection::{Selection, SelectionType};
 use alacritty_terminal::sync::FairMutex;
+use alacritty_terminal::term::search::{Match, RegexIter, RegexSearch};
 use alacritty_terminal::term::{self, Term, TermMode};
 use alacritty_terminal::tty;
 use iced::futures::channel::mpsc::{self, UnboundedReceiver, UnboundedSender};
 
-use crate::input;
 use crate::palette::Palette;
+use crate::{input, links, process};
 
 pub use alacritty_terminal::event::Event;
 
@@ -36,11 +38,18 @@ pub struct Launch {
     pub directory: Option<PathBuf>,
 }
 
+struct Search {
+    pattern: RegexSearch,
+    current: Option<Match>,
+}
+
 /// Un shell y el estado de su pantalla.
 pub struct Terminal {
     term: Arc<FairMutex<Term<Listener>>>,
     pty: EventLoopSender,
     shell_pid: u32,
+    link_pattern: RefCell<RegexSearch>,
+    search: Option<Search>,
     redraw_pending: Arc<AtomicBool>,
 }
 
@@ -85,6 +94,8 @@ impl Terminal {
             term,
             pty,
             shell_pid,
+            link_pattern: RefCell::new(pattern(links::PATTERN)?),
+            search: None,
             redraw_pending,
         };
         Ok((terminal, events))
@@ -109,8 +120,71 @@ impl Terminal {
 
     /// Carpeta actual del shell, si el sistema deja consultarla.
     pub fn directory(&self) -> Option<PathBuf> {
-        // Solo Linux tiene `/proc`; en macOS se abre la carpeta inicial.
-        std::fs::read_link(format!("/proc/{}/cwd", self.shell_pid)).ok()
+        process::directory(self.shell_pid)
+    }
+
+    /// Programa que se perdería al cerrar, si hay alguno en marcha.
+    pub fn running_program(&self) -> Option<String> {
+        process::foreground_program(self.shell_pid)
+    }
+
+    /// Dirección que hay en una celda, tanto si está escrita en el texto
+    /// como si el programa la ha marcado como enlace.
+    pub fn link_at(&self, point: Point) -> Option<String> {
+        let term = self.term.lock();
+        let link = match term.grid()[point].hyperlink() {
+            Some(link) => link.uri().to_owned(),
+            None => {
+                let (start, end) = (term.line_search_left(point), term.line_search_right(point));
+                let pattern = &mut self.link_pattern.borrow_mut();
+                let found = RegexIter::new(start, end, Direction::Right, &term, pattern)
+                    .find(|found| found.contains(&point))?;
+                links::trim(&term.bounds_to_string(*found.start(), *found.end())).to_owned()
+            }
+        };
+        links::is_safe(&link).then_some(link)
+    }
+
+    /// Busca un texto literal, empezando por lo más reciente, y lo selecciona.
+    /// Distingue mayúsculas solo si el texto las tiene.
+    pub fn search(&mut self, text: &str) -> bool {
+        self.search = None;
+        self.term.lock().selection = None;
+        if text.is_empty() {
+            return false;
+        }
+        let Ok(pattern) = pattern(&escape_regex(text)) else {
+            return false;
+        };
+        self.search = Some(Search {
+            pattern,
+            current: None,
+        });
+        self.search_next(Direction::Left)
+    }
+
+    /// Pasa a la coincidencia anterior (`Left`) o siguiente (`Right`).
+    pub fn search_next(&mut self, direction: Direction) -> bool {
+        let Some(search) = &mut self.search else {
+            return false;
+        };
+        let mut term = self.term.lock();
+        let end = Point::new(term.bottommost_line(), term.last_column());
+        let origin = match (&search.current, direction) {
+            (None, _) => end,
+            (Some(found), Direction::Left) => found.start().sub(&*term, Boundary::None, 1),
+            (Some(found), Direction::Right) => found.end().add(&*term, Boundary::None, 1),
+        };
+
+        let found = term.search_next(&mut search.pattern, origin, direction, Side::Left, None);
+        if let Some(found) = &found {
+            term.scroll_to_point(*found.start());
+            let mut selection = Selection::new(SelectionType::Simple, *found.start(), Side::Left);
+            selection.update(*found.end(), Side::Right);
+            term.selection = Some(selection);
+        }
+        search.current = found;
+        search.current.is_some()
     }
 
     pub fn with_term<T>(&self, read: impl FnOnce(&Term<Listener>) -> T) -> T {
@@ -178,6 +252,21 @@ impl Drop for Terminal {
     }
 }
 
+fn pattern(regex: &str) -> io::Result<RegexSearch> {
+    RegexSearch::new(regex).map_err(io::Error::other)
+}
+
+fn escape_regex(text: &str) -> String {
+    let mut escaped = String::with_capacity(text.len());
+    for character in text.chars() {
+        if character.is_ascii_punctuation() {
+            escaped.push('\\');
+        }
+        escaped.push(character);
+    }
+    escaped
+}
+
 fn shell_env() -> HashMap<String, String> {
     [
         ("TERM", "xterm-256color"),
@@ -221,5 +310,90 @@ impl Dimensions for GridSize {
 
     fn columns(&self) -> usize {
         self.0.num_cols.into()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use alacritty_terminal::vte::ansi::Processor;
+
+    /// Terminal cuyo contenido se escribe a mano, sin depender del shell.
+    fn terminal(content: &str) -> Terminal {
+        let launch = Launch {
+            program: Some("sleep".to_owned()),
+            args: vec!["60".to_owned()],
+            directory: None,
+        };
+        let (terminal, _) = Terminal::spawn(launch).unwrap();
+        let mut parser: Processor = Processor::new();
+        parser.advance(&mut *terminal.term.lock(), content.as_bytes());
+        terminal
+    }
+
+    fn cell(line: i32, column: usize) -> Point {
+        Point::new(line.into(), column.into())
+    }
+
+    #[test]
+    fn search_goes_from_the_newest_match_to_the_oldest_and_wraps() {
+        let mut terminal = terminal("uno a.b\r\ndos a.b\r\ntres axb");
+        let line = |terminal: &Terminal| {
+            terminal.with_term(|term| {
+                term.selection
+                    .as_ref()?
+                    .to_range(term)
+                    .map(|r| r.start.line.0)
+            })
+        };
+
+        assert!(terminal.search("a.b"));
+        assert_eq!(line(&terminal), Some(1));
+        assert!(terminal.search_next(Direction::Left));
+        assert_eq!(line(&terminal), Some(0));
+        assert!(terminal.search_next(Direction::Left));
+        assert_eq!(line(&terminal), Some(1));
+        assert!(terminal.search_next(Direction::Right));
+        assert_eq!(line(&terminal), Some(0));
+        assert_eq!(terminal.selected_text().as_deref(), Some("a.b"));
+    }
+
+    #[test]
+    fn search_reaches_the_history() {
+        let content: String = (0..500).map(|n| format!("linea {n}\r\n")).collect();
+        let mut terminal = terminal(&content);
+
+        assert!(terminal.search("linea 12"));
+        assert!(terminal.with_term(|term| term.grid().display_offset()) > 0);
+    }
+
+    #[test]
+    fn search_without_matches_says_so() {
+        let mut terminal = terminal("hola");
+        assert!(!terminal.search("adios"));
+        assert!(!terminal.search(""));
+        assert!(!terminal.search_next(Direction::Left));
+    }
+
+    #[test]
+    fn links_are_found_even_when_split_in_two_lines() {
+        let long = format!("https://a.com/{}", "x".repeat(90));
+        let terminal = terminal(&format!("ver (https://b.com/c). fin\r\n{long} fin"));
+
+        assert_eq!(
+            terminal.link_at(cell(0, 8)).as_deref(),
+            Some("https://b.com/c")
+        );
+        assert_eq!(terminal.link_at(cell(0, 1)), None);
+        assert_eq!(terminal.link_at(cell(1, 5)), Some(long.clone()));
+        assert_eq!(terminal.link_at(cell(2, 5)), Some(long));
+    }
+
+    #[test]
+    fn marked_links_open_only_if_safe() {
+        let mark = |uri: &str| terminal(&format!("\x1b]8;;{uri}\x1b\\texto\x1b]8;;\x1b\\"));
+        let web = mark("https://a.com");
+        assert_eq!(web.link_at(cell(0, 1)).as_deref(), Some("https://a.com"));
+        assert_eq!(mark("file:///etc/passwd").link_at(cell(0, 1)), None);
     }
 }

@@ -18,12 +18,21 @@ pub enum Command {
     ClosePane,
     Split(Axis),
     Focus(Direction),
+    Search,
+    Zoom(Zoom),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Zoom {
+    In,
+    Out,
+    Reset,
 }
 
 /// Atajos de la aplicación: `Cmd` en macOS y `Ctrl+Shift` en el resto,
 /// donde `Ctrl+letra` ya significa algo para el shell.
 pub fn shortcut(key: &Key, modifiers: Modifiers) -> Option<Shortcut> {
-    if let Some(command) = tab_switch(key, modifiers) {
+    if let Some(command) = tab_switch(key, modifiers).or_else(|| zoom(key, modifiers)) {
         return Some(Shortcut::Workspace(command));
     }
     if cfg!(target_os = "macos") {
@@ -44,6 +53,23 @@ fn tab_switch(key: &Key, modifiers: Modifiers) -> Option<Command> {
     } else {
         None
     }
+}
+
+fn zoom(key: &Key, modifiers: Modifiers) -> Option<Command> {
+    let command = Modifiers::COMMAND;
+    let with_shift = modifiers == command | Modifiers::SHIFT;
+    if modifiers != command && !with_shift {
+        return None;
+    }
+    let zoom = match letter(key)? {
+        // En algunos teclados, + es Shift y la tecla =.
+        '+' | '=' => Zoom::In,
+        // `Ctrl+Shift+-` es deshacer en muchos programas.
+        '-' if !with_shift => Zoom::Out,
+        '0' if !with_shift => Zoom::Reset,
+        _ => return None,
+    };
+    Some(Command::Zoom(zoom))
 }
 
 fn linux(key: &Key, modifiers: Modifiers) -> Option<Shortcut> {
@@ -79,6 +105,7 @@ fn common(letter: char) -> Option<Shortcut> {
         't' => Shortcut::Workspace(Command::NewTab),
         'w' => Shortcut::Workspace(Command::ClosePane),
         'd' => Shortcut::Workspace(Command::Split(Axis::Vertical)),
+        'f' => Shortcut::Workspace(Command::Search),
         _ => return None,
     })
 }
@@ -125,6 +152,23 @@ mod tests {
             macos(&d, Modifiers::LOGO | Modifiers::SHIFT),
             split(Axis::Horizontal)
         );
+    }
+
+    #[test]
+    fn zoom_leaves_undo_to_the_program() {
+        let key = |text: &str| Key::Character(text.into());
+        let both = Modifiers::COMMAND | Modifiers::SHIFT;
+        assert_eq!(
+            zoom(&key("+"), Modifiers::COMMAND),
+            Some(Command::Zoom(Zoom::In))
+        );
+        assert_eq!(zoom(&key("="), both), Some(Command::Zoom(Zoom::In)));
+        assert_eq!(
+            zoom(&key("-"), Modifiers::COMMAND),
+            Some(Command::Zoom(Zoom::Out))
+        );
+        assert_eq!(zoom(&key("-"), both), None);
+        assert_eq!(zoom(&key("-"), Modifiers::empty()), None);
     }
 
     #[test]

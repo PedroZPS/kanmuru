@@ -6,6 +6,13 @@ Terminal ligera para Linux. macOS 13+ está previsto, aún sin probar.
 cargo run --release
 ```
 
+Para instalarla en Linux con entrada en el menú, con [cargo-deb](https://github.com/kornelski/cargo-deb):
+
+```
+cargo deb
+sudo apt install ./target/debian/terminal_*.deb
+```
+
 ## Atajos
 
 | Acción | Linux | macOS |
@@ -18,6 +25,9 @@ cargo run --release
 | Dividir abajo | `Ctrl+Shift+E` | `Cmd+Shift+D` |
 | Moverse entre paneles | `Ctrl+Shift+flechas` | `Cmd+Option+flechas` |
 | Cerrar panel | `Ctrl+Shift+W` | `Cmd+W` |
+| Buscar | `Ctrl+Shift+F`; `Enter` y `Shift+Enter` para moverse | `Cmd+F`; igual |
+| Abrir enlace | `Ctrl` + clic | `Cmd` + clic |
+| Tamaño de letra | `Ctrl +`, `Ctrl -`, `Ctrl 0` | `Cmd +`, `Cmd -`, `Cmd 0` |
 
 Si un programa usa el ratón, `Shift` + arrastrar selecciona texto.
 
