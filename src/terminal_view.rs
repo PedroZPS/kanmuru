@@ -2,6 +2,7 @@ use alacritty_terminal::event::WindowSize;
 use alacritty_terminal::index::{Point as GridPoint, Side};
 use alacritty_terminal::selection::SelectionType;
 use alacritty_terminal::term::cell::{Cell, Flags};
+use alacritty_terminal::term::color::Colors;
 use alacritty_terminal::term::{RenderableContent, TermMode, viewport_to_point};
 use alacritty_terminal::vte::ansi::{Color as AnsiColor, CursorShape, NamedColor};
 use iced::advanced::clipboard::Kind as ClipboardKind;
@@ -18,30 +19,49 @@ use iced::{
     alignment, font, window,
 };
 
-use crate::input::{self, Shortcut};
+use crate::input;
+use crate::keymap::{self, Command, Shortcut};
 use crate::mouse::{self as mouse_report, Action};
-use crate::palette;
+use crate::palette::Palette;
 use crate::terminal::Terminal;
 
-const FONT: Font = Font::MONOSPACE;
-const FONT_SIZE: f32 = 14.0;
 const LINE_HEIGHT: f32 = 1.2;
 const WHEEL_LINES: f32 = 3.0;
 
-/// Dibuja una terminal y le envía el teclado y el ratón.
-pub struct TerminalView<'a> {
-    terminal: &'a Terminal,
+pub struct Appearance {
+    pub font: Font,
+    pub font_size: f32,
+    pub palette: Palette,
 }
 
-impl<'a> TerminalView<'a> {
-    pub fn new(terminal: &'a Terminal) -> Self {
-        Self { terminal }
+/// Dibuja una terminal y le envía el teclado y el ratón.
+pub struct TerminalView<'a, Message> {
+    terminal: &'a Terminal,
+    appearance: &'a Appearance,
+    active: bool,
+    on_command: fn(Command) -> Message,
+}
+
+impl<'a, Message> TerminalView<'a, Message> {
+    /// Solo la vista activa recibe el teclado.
+    pub fn new(
+        terminal: &'a Terminal,
+        appearance: &'a Appearance,
+        active: bool,
+        on_command: fn(Command) -> Message,
+    ) -> Self {
+        Self {
+            terminal,
+            appearance,
+            active,
+            on_command,
+        }
     }
 }
 
 struct State {
     cell: Size,
-    focused: bool,
+    window_focused: bool,
     modifiers: Modifiers,
     pressed: Option<mouse::Button>,
     selecting: bool,
@@ -51,10 +71,10 @@ struct State {
 }
 
 impl State {
-    fn new() -> Self {
+    fn new(appearance: &Appearance) -> Self {
         Self {
-            cell: measure_cell(),
-            focused: true,
+            cell: measure_cell(appearance),
+            window_focused: true,
             modifiers: Modifiers::empty(),
             pressed: None,
             selecting: false,
@@ -65,13 +85,13 @@ impl State {
     }
 }
 
-impl<Message> Widget<Message, Theme, Renderer> for TerminalView<'_> {
+impl<Message> Widget<Message, Theme, Renderer> for TerminalView<'_, Message> {
     fn tag(&self) -> tree::Tag {
         tree::Tag::of::<State>()
     }
 
     fn state(&self) -> tree::State {
-        tree::State::new(State::new())
+        tree::State::new(State::new(self.appearance))
     }
 
     fn size(&self) -> Size<Length> {
@@ -104,14 +124,14 @@ impl<Message> Widget<Message, Theme, Renderer> for TerminalView<'_> {
         let state = tree.state.downcast_mut::<State>();
         let handled = match event {
             Event::Window(window::Event::Focused) => {
-                state.focused = true;
+                state.window_focused = true;
                 true
             }
             Event::Window(window::Event::Unfocused) => {
-                state.focused = false;
+                state.window_focused = false;
                 true
             }
-            Event::Keyboard(event) => self.on_key(state, event, clipboard),
+            Event::Keyboard(event) => self.on_key(state, event, clipboard, shell),
             Event::Mouse(event) => {
                 // Se admite salir del área mientras se arrastra una selección.
                 let position = if state.pressed.is_some() {
@@ -162,12 +182,16 @@ impl<Message> Widget<Message, Theme, Renderer> for TerminalView<'_> {
     ) {
         let state = tree.state.downcast_ref::<State>();
         let bounds = layout.bounds();
-        let screen = self
-            .terminal
-            .with_term(|term| Screen::new(term.renderable_content(), state.focused));
+        let screen = self.terminal.with_term(|term| {
+            Screen::new(
+                term.renderable_content(),
+                self.appearance,
+                self.active && state.window_focused,
+            )
+        });
 
         for run in &screen.runs {
-            draw_run(renderer, run, bounds, state.cell);
+            draw_run(renderer, run, bounds, state.cell, self.appearance.font_size);
         }
         if let Some(cursor) = screen.cursor {
             draw_cursor(renderer, cursor, bounds, state.cell);
@@ -175,18 +199,20 @@ impl<Message> Widget<Message, Theme, Renderer> for TerminalView<'_> {
     }
 }
 
-impl TerminalView<'_> {
+impl<Message> TerminalView<'_, Message> {
     fn on_key(
         &self,
         state: &mut State,
         event: &keyboard::Event,
         clipboard: &mut dyn Clipboard,
+        shell: &mut Shell<'_, Message>,
     ) -> bool {
         let (key, modified_key, modifiers, text) = match event {
             keyboard::Event::ModifiersChanged(modifiers) => {
                 state.modifiers = *modifiers;
                 return false;
             }
+            _ if !self.active => return false,
             keyboard::Event::KeyPressed {
                 key,
                 modified_key,
@@ -197,9 +223,10 @@ impl TerminalView<'_> {
             keyboard::Event::KeyReleased { .. } => return false,
         };
 
-        match input::shortcut(key, modifiers) {
+        match keymap::shortcut(key, modifiers) {
             Some(Shortcut::Copy) => self.copy_selection(clipboard),
             Some(Shortcut::Paste) => self.paste(clipboard, ClipboardKind::Standard),
+            Some(Shortcut::Workspace(command)) => shell.publish((self.on_command)(command)),
             None => {
                 // Con símbolos importa lo que produce la tecla, no la tecla:
                 // Ctrl+[ es Ctrl+AltGr+` en un teclado español.
@@ -349,8 +376,8 @@ impl TerminalView<'_> {
     }
 }
 
-impl<'a, Message: 'a> From<TerminalView<'a>> for Element<'a, Message> {
-    fn from(view: TerminalView<'a>) -> Self {
+impl<'a, Message: 'a> From<TerminalView<'a, Message>> for Element<'a, Message> {
+    fn from(view: TerminalView<'a, Message>) -> Self {
         Self::new(view)
     }
 }
@@ -413,11 +440,12 @@ struct Cursor {
 }
 
 impl Screen {
-    fn new(content: RenderableContent<'_>, focused: bool) -> Self {
+    fn new(content: RenderableContent<'_>, appearance: &Appearance, focused: bool) -> Self {
+        let palette = &appearance.palette;
         let offset = content.display_offset as i32;
         let row_of = |point: GridPoint| (point.line.0 + offset) as usize;
         let cursor_point = content.cursor.point;
-        let cursor_color = palette::resolve(AnsiColor::Named(NamedColor::Cursor), content.colors);
+        let cursor_color = palette.resolve(AnsiColor::Named(NamedColor::Cursor), content.colors);
         let shape = match content.cursor.shape {
             CursorShape::Hidden => CursorShape::Hidden,
             _ if !focused => CursorShape::HollowBlock,
@@ -434,15 +462,15 @@ impl Screen {
                 continue;
             }
 
-            let mut style = Style::new(cell, content.colors);
+            let mut style = Style::new(cell, content.colors, appearance);
             if content
                 .selection
                 .is_some_and(|range| range.contains(indexed.point))
             {
-                style.background = Some(palette::SELECTION);
+                style.background = Some(palette.selection());
             }
             if shape == CursorShape::Block && indexed.point == cursor_point {
-                style.foreground = palette::background();
+                style.foreground = palette.background();
                 style.background = Some(cursor_color);
             }
 
@@ -503,17 +531,18 @@ fn push_cell(runs: &mut Vec<Run>, row: usize, column: usize, cell: &Cell, style:
 }
 
 impl Style {
-    fn new(cell: &Cell, colors: &alacritty_terminal::term::color::Colors) -> Self {
-        let mut foreground = palette::resolve(cell.fg, colors);
+    fn new(cell: &Cell, colors: &Colors, appearance: &Appearance) -> Self {
+        let palette = &appearance.palette;
+        let mut foreground = palette.resolve(cell.fg, colors);
         // El fondo por defecto no se pinta: lo pone la ventana, transparente.
         let mut background = (cell.bg != AnsiColor::Named(NamedColor::Background))
-            .then(|| palette::resolve(cell.bg, colors));
+            .then(|| palette.resolve(cell.bg, colors));
 
         if cell.flags.contains(Flags::DIM) {
             foreground = foreground.scale_alpha(0.66);
         }
         if cell.flags.contains(Flags::INVERSE) {
-            let previous = background.unwrap_or_else(palette::background);
+            let previous = background.unwrap_or_else(|| palette.background());
             background = Some(foreground);
             foreground = previous;
         }
@@ -521,7 +550,7 @@ impl Style {
             foreground = Color::TRANSPARENT;
         }
 
-        let mut font = FONT;
+        let mut font = appearance.font;
         if cell.flags.contains(Flags::BOLD) {
             font.weight = font::Weight::Bold;
         }
@@ -539,7 +568,7 @@ impl Style {
     }
 }
 
-fn draw_run(renderer: &mut Renderer, run: &Run, bounds: Rectangle, cell: Size) {
+fn draw_run(renderer: &mut Renderer, run: &Run, bounds: Rectangle, cell: Size, font_size: f32) {
     let area = cell_area(bounds, cell, run.column, run.row, run.columns);
     if let Some(background) = run.style.background {
         fill(renderer, area, background);
@@ -566,7 +595,13 @@ fn draw_run(renderer: &mut Renderer, run: &Run, bounds: Rectangle, cell: Size) {
     }
     // `fill_text` no respeta `Wrapping::None`: con el ancho justo, parte la línea.
     let size = Size::new(f32::INFINITY, cell.height);
-    let text = cell_text(run.text.clone(), run.style.font, cell.height, size);
+    let text = cell_text(
+        run.text.clone(),
+        run.style.font,
+        font_size,
+        cell.height,
+        size,
+    );
     renderer.fill_text(text, area.position(), run.style.foreground, bounds);
 }
 
@@ -632,11 +667,17 @@ fn cell_area(
     }
 }
 
-fn cell_text<T>(content: T, font: Font, line_height: f32, bounds: Size) -> text::Text<T> {
+fn cell_text<T>(
+    content: T,
+    font: Font,
+    font_size: f32,
+    line_height: f32,
+    bounds: Size,
+) -> text::Text<T> {
     text::Text {
         content,
         bounds,
-        size: Pixels(FONT_SIZE),
+        size: Pixels(font_size),
         line_height: text::LineHeight::Absolute(Pixels(line_height)),
         font,
         align_x: text::Alignment::Left,
@@ -646,13 +687,19 @@ fn cell_text<T>(content: T, font: Font, line_height: f32, bounds: Size) -> text:
     }
 }
 
-fn measure_cell() -> Size {
+fn measure_cell(appearance: &Appearance) -> Size {
     // Con varias letras, el redondeo de una sola no se acumula en la línea.
     const SAMPLE: &str = "MMMMMMMMMMMMMMMMMMMM";
     type Paragraph = <Renderer as text::Renderer>::Paragraph;
 
-    let height = (FONT_SIZE * LINE_HEIGHT).ceil();
-    let text = cell_text(SAMPLE, FONT, height, Size::INFINITE);
+    let height = (appearance.font_size * LINE_HEIGHT).ceil();
+    let text = cell_text(
+        SAMPLE,
+        appearance.font,
+        appearance.font_size,
+        height,
+        Size::INFINITE,
+    );
     let width = Paragraph::with_text(text).min_width() / SAMPLE.len() as f32;
     Size::new(width, height)
 }

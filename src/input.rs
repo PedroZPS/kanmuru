@@ -2,34 +2,6 @@ use alacritty_terminal::term::TermMode;
 use iced::keyboard::key::Named;
 use iced::keyboard::{Key, Modifiers};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Shortcut {
-    Copy,
-    Paste,
-}
-
-/// Atajos de la aplicación: `Cmd` en macOS y `Ctrl+Shift` en el resto,
-/// donde `Ctrl+C` ya significa interrumpir.
-pub fn shortcut(key: &Key, modifiers: Modifiers) -> Option<Shortcut> {
-    let expected = if cfg!(target_os = "macos") {
-        Modifiers::LOGO
-    } else {
-        Modifiers::CTRL | Modifiers::SHIFT
-    };
-    if modifiers != expected {
-        return None;
-    }
-
-    let Key::Character(character) = key else {
-        return None;
-    };
-    match character.to_lowercase().as_str() {
-        "c" => Some(Shortcut::Copy),
-        "v" => Some(Shortcut::Paste),
-        _ => None,
-    }
-}
-
 /// Traduce una tecla a los bytes que espera el programa.
 ///
 /// `text` es el texto que produce la tecla con la distribución actual,
@@ -270,14 +242,5 @@ mod tests {
     #[test]
     fn plain_paste_sends_enter_for_each_line() {
         assert_eq!(encode_paste("a\nb", false), b"a\rb");
-    }
-
-    #[test]
-    #[cfg(not(target_os = "macos"))]
-    fn plain_control_c_is_not_a_shortcut() {
-        let key = Key::Character("c".into());
-        let both = Modifiers::CTRL | Modifiers::SHIFT;
-        assert_eq!(shortcut(&key, Modifiers::CTRL), None);
-        assert_eq!(shortcut(&key, both), Some(Shortcut::Copy));
     }
 }

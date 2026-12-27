@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::io;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -13,7 +14,8 @@ use alacritty_terminal::term::{self, Term, TermMode};
 use alacritty_terminal::tty;
 use iced::futures::channel::mpsc::{self, UnboundedReceiver, UnboundedSender};
 
-use crate::{input, palette};
+use crate::input;
+use crate::palette::Palette;
 
 pub use alacritty_terminal::event::Event;
 
@@ -26,15 +28,24 @@ pub enum Update {
     Exit,
 }
 
+/// Qué ejecutar y dónde. Sin programa, el shell del usuario.
+#[derive(Default)]
+pub struct Launch {
+    pub program: Option<String>,
+    pub args: Vec<String>,
+    pub directory: Option<PathBuf>,
+}
+
 /// Un shell y el estado de su pantalla.
 pub struct Terminal {
     term: Arc<FairMutex<Term<Listener>>>,
     pty: EventLoopSender,
+    shell_pid: u32,
     redraw_pending: Arc<AtomicBool>,
 }
 
 impl Terminal {
-    pub fn spawn() -> io::Result<(Self, UnboundedReceiver<Event>)> {
+    pub fn spawn(launch: Launch) -> io::Result<(Self, UnboundedReceiver<Event>)> {
         let (sender, events) = mpsc::unbounded();
         let redraw_pending = Arc::new(AtomicBool::new(false));
         let listener = Listener {
@@ -57,10 +68,15 @@ impl Terminal {
         let term = Arc::new(FairMutex::new(term));
 
         let options = tty::Options {
+            shell: launch
+                .program
+                .map(|program| tty::Shell::new(program, launch.args)),
+            working_directory: launch.directory,
             env: shell_env(),
             ..Default::default()
         };
         let pty = tty::new(&options, size, 0)?;
+        let shell_pid = pty.child().id();
         let event_loop = EventLoop::new(term.clone(), listener, pty, false, false)?;
         let pty = event_loop.channel();
         event_loop.spawn();
@@ -68,17 +84,18 @@ impl Terminal {
         let terminal = Self {
             term,
             pty,
+            shell_pid,
             redraw_pending,
         };
         Ok((terminal, events))
     }
 
-    pub fn handle(&self, event: Event) -> Update {
+    pub fn handle(&self, event: Event, palette: &Palette) -> Update {
         match event {
             Event::Wakeup => self.redraw_pending.store(false, Ordering::Release),
             Event::PtyWrite(text) => self.write(text.into_bytes()),
             Event::ColorRequest(index, reply) => {
-                let color = self.with_term(|term| palette::resolve_index(index, term.colors()));
+                let color = self.with_term(|term| palette.resolve_index(index, term.colors()));
                 self.write(reply(color).into_bytes());
             }
             Event::Title(title) => return Update::Title(Some(title)),
@@ -88,6 +105,12 @@ impl Terminal {
             _ => {}
         }
         Update::None
+    }
+
+    /// Carpeta actual del shell, si el sistema deja consultarla.
+    pub fn directory(&self) -> Option<PathBuf> {
+        // Solo Linux tiene `/proc`; en macOS se abre la carpeta inicial.
+        std::fs::read_link(format!("/proc/{}/cwd", self.shell_pid)).ok()
     }
 
     pub fn with_term<T>(&self, read: impl FnOnce(&Term<Listener>) -> T) -> T {

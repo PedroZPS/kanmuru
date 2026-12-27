@@ -12,8 +12,8 @@ No: IA integrada, cuentas, nube, telemetría, editor de código.
 
 - `iced` 0.14, dibujando con la CPU: ventana y pestañas; su `pane_grid` da los paneles.
 - `alacritty_terminal`: shell, pantalla, historial y selección.
-- `serde` + `toml`: configuración (fase 1).
-- `fish`: autocompletado. El shell será configurable.
+- `serde` + `toml`: configuración.
+- `fish`: autocompletado. Se elige con `shell` en la configuración.
 
 Se descartó `iced_term`: no permite copiar al seleccionar, no protege el pegado de varias líneas y no envía la rueda a los programas.
 
@@ -27,19 +27,20 @@ Pendiente de probar a mano: transparencia y rueda en el escritorio real.
 
 - [x] Copiar al seleccionar
 - [x] Cerrar la ventana al salir del shell
-- [ ] Transparencia, fuente, colores y shell desde `config.toml`
+- [x] Transparencia, fuente, colores y shell desde `config.toml`
 
 ### 2. Pestañas y paneles
 
-- [ ] Crear, cerrar y cambiar de pestaña
-- [ ] Dividir en horizontal y vertical, mover el foco, redimensionar
-- [ ] Abrir en la carpeta del panel actual
+- [x] Crear, cerrar y cambiar de pestaña
+- [x] Dividir en horizontal y vertical, mover el foco, redimensionar
+- [x] Abrir en la carpeta del panel actual
 
 ### 3. macOS
 
 - [ ] Compilar y pasar los tests en GitHub Actions, en Linux y macOS
 - [ ] `.app` con versión mínima 13.0
 - [ ] Prueba manual en un Mac real, sobre todo la transparencia
+- [ ] Abrir paneles en la carpeta actual (ahora solo en Linux)
 
 ### 4. Pulido
 

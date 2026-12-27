@@ -16,6 +16,8 @@ todo = "deny"
 alacritty_terminal = "0.26"
 # Sin `wgpu`: dibujar con la CPU gasta mucha menos memoria y basta para texto.
 iced = { version = "0.14", default-features = false, features = ["advanced", "crisp", "thread-pool", "tiny-skia", "wayland", "x11"] }
+serde = { version = "1.0.230", features = ["derive"] }
+toml = "1.2.3"
 
 [profile.release]
 lto = "thin"
