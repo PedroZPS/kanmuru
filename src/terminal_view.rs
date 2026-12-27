@@ -680,7 +680,9 @@ fn cell_text<T>(
         size: Pixels(font_size),
         line_height: text::LineHeight::Absolute(Pixels(line_height)),
         font,
-        align_x: text::Alignment::Left,
+        // Con `Left`, iced coloca el árabe o el hebreo al final del ancho, que aquí
+        // es infinito, y `tiny-skia` aborta.
+        align_x: text::Alignment::Default,
         align_y: alignment::Vertical::Top,
         shaping: text::Shaping::Advanced,
         wrapping: text::Wrapping::None,
@@ -702,4 +704,48 @@ fn measure_cell(appearance: &Appearance) -> Size {
     );
     let width = Paragraph::with_text(text).min_width() / SAMPLE.len() as f32;
     Size::new(width, height)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use iced::advanced::renderer::Headless;
+    use iced::futures::executor::block_on;
+
+    const SCREEN: Size<u32> = Size::new(200, 40);
+
+    fn draw(content: &str) -> Vec<u8> {
+        let mut renderer = block_on(<Renderer as Headless>::new(
+            Font::MONOSPACE,
+            Pixels(14.0),
+            Some("tiny-skia"),
+        ))
+        .unwrap();
+        let run = Run {
+            row: 0,
+            column: 0,
+            columns: content.chars().count(),
+            text: content.to_owned(),
+            style: Style {
+                foreground: Color::WHITE,
+                background: None,
+                font: Font::MONOSPACE,
+                underline: false,
+                strikeout: false,
+            },
+        };
+        let bounds = Rectangle::with_size(Size::new(SCREEN.width as f32, SCREEN.height as f32));
+
+        renderer.reset(bounds);
+        draw_run(&mut renderer, &run, bounds, Size::new(8.0, 17.0), 14.0);
+        renderer.screenshot(SCREEN, 1.0, Color::BLACK)
+    }
+
+    #[test]
+    fn right_to_left_text_is_drawn_inside_the_screen() {
+        let blank = draw(" ");
+        for content in ["م", "ש", "مرحبا"] {
+            assert_ne!(draw(content), blank, "{content} no se ve");
+        }
+    }
 }

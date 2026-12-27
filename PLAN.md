@@ -21,7 +21,7 @@ Se descartó `iced_term`: no permite copiar al seleccionar, no protege el pegado
 
 ### 0. Prueba de viabilidad (hecha)
 
-Pendiente de probar a mano: transparencia y rueda en el escritorio real.
+Pendiente de probar a mano: la rueda con un ratón físico.
 
 ### 1. Uso diario
 
@@ -37,7 +37,7 @@ Pendiente de probar a mano: transparencia y rueda en el escritorio real.
 
 ### 3. macOS
 
-- [ ] Compilar y pasar los tests en GitHub Actions, en Linux y macOS
+- [x] Compilar y pasar los tests en GitHub Actions, en Linux y macOS
 - [ ] `.app` con versión mínima 13.0
 - [ ] Prueba manual en un Mac real, sobre todo la transparencia
 - [ ] Abrir paneles en la carpeta actual (ahora solo en Linux)
