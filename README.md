@@ -26,9 +26,10 @@ sudo apt install ./target/debian/terminal_*.deb
 | Renombrar la pestaña | Doble clic | Doble clic |
 | Dividir a la derecha | `Ctrl+Shift+D` | `Cmd+D` |
 | Dividir abajo | `Ctrl+Shift+E` | `Cmd+Shift+D` |
-| Moverse entre paneles | `Ctrl+Shift+flechas` | `Cmd+Option+flechas` |
+| Moverse entre paneles | `Alt+Shift+flechas` | `Cmd+Option+flechas` |
 | Ampliar el panel o volver | `Ctrl+Shift+Enter` | `Cmd+Shift+Enter` |
-| Cerrar panel | `Ctrl+Shift+W` | `Cmd+W` |
+| Cerrar panel | Su botón `×` o `Ctrl+Shift+W` | Su botón `×` o `Cmd+W` |
+| Volver al final | Botón `↓`, o empezar a escribir | Igual |
 | Buscar | `Ctrl+Shift+F`; `Enter` y `Shift+Enter` para moverse | `Cmd+F`; igual |
 | Abrir enlace | `Ctrl` + clic | `Cmd` + clic |
 | Configuración | `Ctrl+,` | `Cmd+,` |
@@ -44,6 +45,16 @@ escritorio. En macOS, de momento, solo funciona con la campana.
 
 Para que Claude Code avise, elige `terminal_bell` en `/config`, en el apartado de notificaciones.
 
+## Línea entre comandos
+
+La terminal dibuja una línea donde el prompt deja esta marca, un espacio con un enlace especial. En
+fish, al principio de `fish_prompt`:
+
+```fish
+test "$TERM_PROGRAM" = terminal; and printf '\e]8;;terminal:command\e\\ \e]8;;\e\\'
+echo
+```
+
 ## Configuración
 
 Con el botón `⚙` o `Ctrl+,` (`Cmd+,` en macOS). Los cambios se ven al momento y se guardan en
@@ -51,7 +62,7 @@ Con el botón `⚙` o `Ctrl+,` (`Cmd+,` en macOS). Los cambios se ven al momento
 arrancar.
 
 ```toml
-theme = "tokyo-night"     # tokyo-night, catppuccin, original o light
+theme = "dracula"         # dracula, tokyo-night, catppuccin, original o light
 opacity = 0.93
 blur = true               # solo en macOS y en KDE con Wayland; se aplica al arrancar
 padding = 12
@@ -60,6 +71,7 @@ system_title_bar = false
 notifications = true
 font_family = "DejaVu Sans Mono"
 font_size = 14
+font_weight = "medium"    # medium o normal
 shell = "/usr/bin/fish"
 shell_args = []
 

@@ -1,5 +1,6 @@
 mod activity;
 mod app;
+mod backdrop;
 mod config;
 mod input;
 mod keymap;
@@ -8,6 +9,7 @@ mod mouse;
 mod notifications;
 mod palette;
 mod process;
+mod scrollbar;
 mod settings_panel;
 mod tabs;
 mod terminal;

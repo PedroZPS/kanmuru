@@ -4,7 +4,7 @@ use iced::widget::{column, container, pick_list, row, scrollable, slider, text, 
 use iced::{Center, Element, Fill};
 
 use crate::app::Message;
-use crate::config::{Config, Cursor, FONT_SIZES, PADDINGS, Setting};
+use crate::config::{Config, Cursor, FONT_SIZES, FontWeight, PADDINGS, Setting};
 use crate::keymap::Command;
 use crate::palette::Palette;
 use crate::themes::ThemeName;
@@ -73,6 +73,18 @@ pub fn settings_panel<'a>(
     ]
     .align_y(Center);
 
+    let font_weight = row![
+        title("Letra más gruesa").width(Fill),
+        toggler(config.font_weight == FontWeight::Medium).on_toggle(|medium| {
+            Message::Change(Setting::FontWeight(if medium {
+                FontWeight::Medium
+            } else {
+                FontWeight::Normal
+            }))
+        }),
+    ]
+    .align_y(Center);
+
     let padding = column![
         row![
             title("Margen").width(Fill),
@@ -117,13 +129,14 @@ pub fn settings_panel<'a>(
         opacity.spacing(6),
         font.spacing(6),
         font_size,
+        font_weight,
         padding.spacing(6),
         cursor.spacing(6),
         notifications,
         title_bar,
         title("Más opciones en config.toml"),
     ]
-    .spacing(15)
+    .spacing(13)
     .padding(14);
 
     let surface = surface(palette);

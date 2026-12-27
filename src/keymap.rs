@@ -105,11 +105,13 @@ fn zoom(key: &Key, modifiers: Modifiers) -> Option<Command> {
 }
 
 fn linux(key: &Key, modifiers: Modifiers) -> Option<Shortcut> {
+    // Con `Ctrl+Shift`, las flechas seleccionan por palabras, así que se las
+    // queda el shell. Con `Ctrl+Alt`, el escritorio cambia de área de trabajo.
+    if modifiers == Modifiers::ALT | Modifiers::SHIFT {
+        return direction(key).map(|direction| Shortcut::Workspace(Command::Focus(direction)));
+    }
     if modifiers != Modifiers::CTRL | Modifiers::SHIFT {
         return None;
-    }
-    if let Some(direction) = direction(key) {
-        return Some(Shortcut::Workspace(Command::Focus(direction)));
     }
     if *key == Key::Named(Named::Enter) {
         return Some(Shortcut::Workspace(Command::ToggleMaximizePane));
@@ -239,6 +241,16 @@ mod tests {
         assert_eq!(macos(&enter, Modifiers::LOGO | Modifiers::SHIFT), maximize);
         assert_eq!(shortcut(&enter, Modifiers::empty()), None);
         assert_eq!(shortcut(&enter, Modifiers::SHIFT), None);
+    }
+
+    #[test]
+    fn arrows_reach_the_shell_to_select_text() {
+        let left = Key::Named(Named::ArrowLeft);
+        let focus = Some(Shortcut::Workspace(Command::Focus(Direction::Left)));
+        assert_eq!(linux(&left, Modifiers::ALT | Modifiers::SHIFT), focus);
+        assert_eq!(macos(&left, Modifiers::LOGO | Modifiers::ALT), focus);
+        assert_eq!(shortcut(&left, CTRL_SHIFT), None);
+        assert_eq!(shortcut(&left, Modifiers::SHIFT), None);
     }
 
     #[test]

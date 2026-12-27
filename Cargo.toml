@@ -22,6 +22,10 @@ toml = "1.2.3"
 toml_edit = "0.25.22"
 ttf-parser = "0.25"
 
+# Copia de iced_tiny_skia con un dibujo más rápido: ver su NOTAS.md.
+[patch.crates-io]
+iced_tiny_skia = { path = "vendor/iced_tiny_skia" }
+
 [profile.release]
 lto = "thin"
 strip = true

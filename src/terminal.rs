@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use alacritty_terminal::event::{EventListener, WindowSize};
 use alacritty_terminal::event_loop::{EventLoop, EventLoopSender, Msg};
 use alacritty_terminal::grid::{Dimensions, Scroll};
-use alacritty_terminal::index::{Boundary, Direction, Point, Side};
+use alacritty_terminal::index::{Boundary, Column, Direction, Line, Point, Side};
 use alacritty_terminal::selection::{Selection, SelectionType};
 use alacritty_terminal::sync::FairMutex;
 use alacritty_terminal::term::search::{Match, RegexIter, RegexSearch};
@@ -42,6 +42,17 @@ pub struct Launch {
     pub args: Vec<String>,
     pub directory: Option<PathBuf>,
     pub cursor: Cursor,
+}
+
+/// Qué parte del historial se está viendo, en líneas.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Scrollback {
+    /// Líneas que ya han salido por arriba de la pantalla.
+    pub history: usize,
+    /// Cuánto se ha subido desde el final.
+    pub offset: usize,
+    /// Líneas que caben en la pantalla.
+    pub lines: usize,
 }
 
 struct Search {
@@ -155,6 +166,25 @@ impl Terminal {
         links::is_safe(&link).then_some(link)
     }
 
+    /// Primera y última celda de cada dirección que se ve en la pantalla.
+    pub fn visible_links(&self) -> Vec<(Point, Point)> {
+        let term = self.term.lock();
+        let top = Line(-(term.grid().display_offset() as i32));
+        let bottom = top + term.screen_lines() - 1;
+        // Una dirección larga puede empezar o acabar fuera de la pantalla.
+        let start = term.line_search_left(Point::new(top, Column(0)));
+        let end = term.line_search_right(Point::new(bottom, term.last_column()));
+        let pattern = &mut self.link_pattern.borrow_mut();
+        RegexIter::new(start, end, Direction::Right, &term, pattern)
+            .map(|found| {
+                let text = term.bounds_to_string(*found.start(), *found.end());
+                let extra = text.chars().count() - links::trim(&text).chars().count();
+                let last = found.end().sub(&*term, Boundary::Grid, extra);
+                (*found.start(), last)
+            })
+            .collect()
+    }
+
     /// Busca un texto literal, empezando por lo más reciente, y lo selecciona.
     /// Distingue mayúsculas solo si el texto las tiene.
     pub fn search(&mut self, text: &str) -> bool {
@@ -238,6 +268,21 @@ impl Terminal {
 
     pub fn scroll(&self, lines: i32) {
         self.term.lock().scroll_display(Scroll::Delta(lines));
+    }
+
+    pub fn scrollback(&self) -> Scrollback {
+        self.with_term(|term| Scrollback {
+            history: term.grid().history_size(),
+            offset: term.grid().display_offset(),
+            lines: term.screen_lines(),
+        })
+    }
+
+    /// Sube `offset` líneas desde el final.
+    pub fn scroll_to(&self, offset: usize) {
+        let mut term = self.term.lock();
+        let change = offset as i32 - term.grid().display_offset() as i32;
+        term.scroll_display(Scroll::Delta(change));
     }
 
     pub fn start_selection(&self, kind: SelectionType, point: Point, side: Side) {
@@ -413,6 +458,46 @@ mod tests {
         assert_eq!(terminal.link_at(cell(0, 1)), None);
         assert_eq!(terminal.link_at(cell(1, 5)), Some(long.clone()));
         assert_eq!(terminal.link_at(cell(2, 5)), Some(long));
+    }
+
+    #[test]
+    fn visible_links_leave_out_the_punctuation_around_them() {
+        let terminal = terminal("ver (https://b.com/c). y https://d.com, fin");
+        assert_eq!(
+            terminal.visible_links(),
+            [(cell(0, 5), cell(0, 19)), (cell(0, 25), cell(0, 37))]
+        );
+    }
+
+    #[test]
+    fn command_marks_follow_the_text_when_the_window_narrows() {
+        let mark = links::COMMAND_MARK;
+        let long = "x".repeat(60);
+        let terminal = terminal(&format!(
+            "{long}\r\n\x1b]8;;{mark}\x1b\\ \x1b]8;;\x1b\\\r\nls"
+        ));
+        // Texto que hay justo debajo de cada marca.
+        let below_marks = || {
+            terminal.with_term(|term| {
+                let first = -(term.history_size() as i32);
+                (first..term.screen_lines() as i32 - 1)
+                    .filter(|line| {
+                        term.grid()[cell(*line, 0)]
+                            .hyperlink()
+                            .is_some_and(|link| link.uri() == mark)
+                    })
+                    .map(|line| term.bounds_to_string(cell(line + 1, 0), cell(line + 1, 1)))
+                    .collect::<Vec<_>>()
+            })
+        };
+        assert_eq!(below_marks(), ["ls"]);
+        terminal.resize(WindowSize {
+            num_cols: 40,
+            num_lines: 24,
+            cell_width: 8,
+            cell_height: 17,
+        });
+        assert_eq!(below_marks(), ["ls"]);
     }
 
     #[test]

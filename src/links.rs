@@ -6,6 +6,11 @@ use crate::process;
 /// Direcciones reconocibles en el texto de la pantalla.
 pub const PATTERN: &str = r#"(https?://|mailto:)[^\x00-\x20\x7f"<>`{}|\\^]+"#;
 
+/// Enlace que el prompt pone en un espacio para señalar dónde empieza un
+/// comando. A diferencia de una fila guardada aparte, se mueve con el texto al
+/// desplazarse o cambiar el tamaño.
+pub const COMMAND_MARK: &str = "terminal:command";
+
 /// Quita lo que rodea a una dirección en una frase, como el punto final o
 /// un paréntesis que se abrió antes de ella.
 pub fn trim(mut link: &str) -> &str {

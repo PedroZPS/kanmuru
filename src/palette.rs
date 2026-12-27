@@ -90,6 +90,12 @@ impl Palette {
         to_iced(self.ansi[4])
     }
 
+    /// Azul de los enlaces, a medio camino para leerse sobre claro y oscuro. No
+    /// sale del tema porque en algunos, como Dracula, su azul es morado.
+    pub fn link(&self) -> Color {
+        Color::from_rgb8(0x3d, 0x94, 0xf6)
+    }
+
     pub fn resolve(&self, color: AnsiColor, overrides: &Colors) -> Color {
         to_iced(match color {
             AnsiColor::Spec(rgb) => rgb,

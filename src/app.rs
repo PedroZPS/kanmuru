@@ -9,7 +9,7 @@ use iced::widget::pane_grid::{Pane, ResizeEvent};
 use iced::{Color, Font, Size, Subscription, Task, Theme, mouse, widget, window};
 
 use crate::activity::{Activity, CHECK_DELAY};
-use crate::config::{Config, FONT_SIZES, Setting};
+use crate::config::{Config, FONT_SIZES, FontWeight, Setting};
 use crate::keymap::{Command, Zoom};
 use crate::links;
 use crate::notifications;
@@ -102,6 +102,7 @@ pub enum Message {
     Accept(bool),
     OpenLink(String),
     FocusPane(Pane),
+    ClosePane(Pane),
     ResizePane(ResizeEvent),
     DismissNotice,
     Change(Setting),
@@ -231,6 +232,10 @@ impl App {
                 self.overlay = None;
                 self.with_tabs(|tabs| tabs.focus(pane));
             }
+            Message::ClosePane(pane) => {
+                self.with_tabs(|tabs| tabs.focus(pane));
+                return self.request_close(Target::Pane);
+            }
             Message::ResizePane(ResizeEvent { split, ratio }) => {
                 self.with_tabs(|tabs| tabs.resize(split, ratio));
             }
@@ -312,6 +317,7 @@ impl App {
         self.appearance.widgets = palette.widget_theme();
         self.appearance.palette = palette;
         self.appearance.font_size = self.config.font_size;
+        self.appearance.font.weight = weight(self.config.font_weight);
 
         if self.config.system_title_bar == had_title_bar {
             Task::none()
@@ -655,10 +661,20 @@ fn font(family: &str) -> Font {
     Font::with_name(family.to_owned().leak())
 }
 
+fn weight(weight: FontWeight) -> iced::font::Weight {
+    match weight {
+        FontWeight::Normal => iced::font::Weight::Normal,
+        FontWeight::Medium => iced::font::Weight::Medium,
+    }
+}
+
 fn appearance(config: &Config) -> Appearance {
     let palette = config.palette();
     Appearance {
-        font: config.font_family.as_deref().map_or(Font::MONOSPACE, font),
+        font: Font {
+            weight: weight(config.font_weight),
+            ..config.font_family.as_deref().map_or(Font::MONOSPACE, font)
+        },
         font_size: config.font_size,
         widgets: palette.widget_theme(),
         palette,

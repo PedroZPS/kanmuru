@@ -9,13 +9,15 @@ use crate::palette::Palette;
 pub enum ThemeName {
     Original,
     #[default]
+    Dracula,
     TokyoNight,
     Catppuccin,
     Light,
 }
 
 impl ThemeName {
-    pub const ALL: [Self; 4] = [
+    pub const ALL: [Self; 5] = [
+        Self::Dracula,
         Self::TokyoNight,
         Self::Catppuccin,
         Self::Original,
@@ -31,6 +33,17 @@ impl ThemeName {
                 [
                     0x24272e, 0xe06c75, 0x98c379, 0xe5c07b, 0x61afef, 0xc678dd, 0x56b6c2, 0xc8ccd4,
                     0x6b7280, 0xf0868e, 0xb1d696, 0xf2d399, 0x82c4f8, 0xd79be8, 0x7accd6, 0xffffff,
+                ],
+            ),
+            // Los colores de Warp, salvo el gris: el suyo apenas se lee en las
+            // sugerencias del shell, así que es el del Dracula original.
+            Self::Dracula => Palette::new(
+                0xf8f8f2,
+                0x282a36,
+                0x44475a,
+                [
+                    0x000000, 0xff5555, 0x50fa7b, 0xf1fa8c, 0xbd93f9, 0xff79c6, 0x8be9fd, 0xbbbbbb,
+                    0x6272a4, 0xff5555, 0x50fa7b, 0xf1fa8c, 0xcaa9fa, 0xff79c6, 0x8be9fd, 0xffffff,
                 ],
             ),
             // El gris es más claro que en el tema de origen: se usa para las
@@ -70,6 +83,7 @@ impl fmt::Display for ThemeName {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(match self {
             Self::Original => "Original",
+            Self::Dracula => "Dracula",
             Self::TokyoNight => "Tokyo Night",
             Self::Catppuccin => "Catppuccin",
             Self::Light => "Claro",

@@ -1,7 +1,7 @@
 use alacritty_terminal::event::WindowSize;
 use alacritty_terminal::index::{Point as GridPoint, Side};
 use alacritty_terminal::selection::SelectionType;
-use alacritty_terminal::term::cell::{Cell, Flags};
+use alacritty_terminal::term::cell::{Cell, Flags, Hyperlink};
 use alacritty_terminal::term::color::Colors;
 use alacritty_terminal::term::{RenderableContent, TermMode, viewport_to_point};
 use alacritty_terminal::vte::ansi::{Color as AnsiColor, CursorShape, NamedColor};
@@ -21,13 +21,24 @@ use iced::{
 
 use crate::input;
 use crate::keymap::{self, Command, Shortcut};
+use crate::links;
 use crate::mouse::{self as mouse_report, Action};
 use crate::palette::Palette;
 use crate::terminal::Terminal;
+use crate::widgets::{LABEL_SIZE, RADIUS};
 
-const LINE_HEIGHT: f32 = 1.2;
+const LINE_HEIGHT: f32 = 1.3;
 const WHEEL_LINES: f32 = 3.0;
 const DIMMED: f32 = 0.6;
+/// Más tenue que el texto: distingue un enlace sin cansar la vista.
+const LINK_UNDERLINE: f32 = 0.5;
+/// Lo que una letra puede salirse de su fila, por arriba y por abajo.
+const OVERFLOW: f32 = 2.0;
+/// Ancho para que un texto no se parta. No vale uno infinito: iced lo convierte
+/// en NaN y, como no es igual a sí mismo, lo repinta en cada fotograma.
+const UNWRAPPED: f32 = 100_000.0;
+
+type Paragraph = <Renderer as text::Renderer>::Paragraph;
 
 pub struct Appearance {
     pub font: Font,
@@ -75,6 +86,7 @@ impl<'a, Message> TerminalView<'a, Message> {
 
 struct State {
     cell: Size,
+    font: Font,
     font_size: f32,
     window_focused: bool,
     modifiers: Modifiers,
@@ -82,6 +94,8 @@ struct State {
     selecting: bool,
     last_click: Option<Click>,
     last_cell: Option<(usize, usize)>,
+    /// Dirección bajo el ratón.
+    hovered_link: Option<String>,
     pending_scroll: f32,
 }
 
@@ -89,6 +103,7 @@ impl State {
     fn new(appearance: &Appearance) -> Self {
         Self {
             cell: measure_cell(appearance),
+            font: appearance.font,
             font_size: appearance.font_size,
             window_focused: true,
             modifiers: Modifiers::empty(),
@@ -96,6 +111,7 @@ impl State {
             selecting: false,
             last_click: None,
             last_cell: None,
+            hovered_link: None,
             pending_scroll: 0.0,
         }
     }
@@ -117,8 +133,9 @@ impl<Message> Widget<Message, Theme, Renderer> for TerminalView<'_, Message> {
     fn layout(&mut self, tree: &mut Tree, _: &Renderer, limits: &layout::Limits) -> layout::Node {
         let size = limits.max();
         let state = tree.state.downcast_mut::<State>();
-        if state.font_size != self.appearance.font_size {
-            state.font_size = self.appearance.font_size;
+        let (font, font_size) = (self.appearance.font, self.appearance.font_size);
+        if (state.font, state.font_size) != (font, font_size) {
+            (state.font, state.font_size) = (font, font_size);
             state.cell = measure_cell(self.appearance);
         }
         let cell = state.cell;
@@ -143,6 +160,13 @@ impl<Message> Widget<Message, Theme, Renderer> for TerminalView<'_, Message> {
         _: &Rectangle,
     ) {
         let state = tree.state.downcast_mut::<State>();
+        if let Event::Mouse(mouse::Event::CursorMoved { .. } | mouse::Event::CursorLeft) = event {
+            let link = self.link_under(cursor, layout.bounds(), state.cell);
+            if state.hovered_link != link {
+                state.hovered_link = link;
+                shell.request_redraw();
+            }
+        }
         let handled = match event {
             Event::Window(window::Event::Focused) => {
                 state.window_focused = true;
@@ -182,16 +206,11 @@ impl<Message> Widget<Message, Theme, Renderer> for TerminalView<'_, Message> {
         _: &Rectangle,
         _: &Renderer,
     ) -> mouse::Interaction {
-        let Some(position) = cursor.position_over(layout.bounds()) else {
+        if !cursor.is_over(layout.bounds()) {
             return mouse::Interaction::None;
-        };
+        }
         let state = tree.state.downcast_ref::<State>();
-        let on_link = || {
-            let pointer = Pointer::new(position, layout.bounds(), state.cell);
-            self.terminal.link_at(self.grid_point(pointer)).is_some()
-        };
-
-        if state.modifiers.command() && on_link() {
+        if state.hovered_link.is_some() {
             mouse::Interaction::Pointer
         } else if self.terminal.mode().intersects(TermMode::MOUSE_MODE) {
             mouse::Interaction::Idle
@@ -207,14 +226,30 @@ impl<Message> Widget<Message, Theme, Renderer> for TerminalView<'_, Message> {
         _: &Theme,
         _: &renderer::Style,
         layout: Layout<'_>,
-        _: mouse::Cursor,
+        cursor: mouse::Cursor,
         _: &Rectangle,
     ) {
         let state = tree.state.downcast_ref::<State>();
         let bounds = layout.bounds();
+        // El contenido puede haber cambiado sin que se mueva el ratón.
+        let hovered_link = state
+            .hovered_link
+            .as_ref()
+            .and_then(|_| self.link_under(cursor, bounds, state.cell));
+        let hovered_point = hovered_link
+            .as_ref()
+            .and_then(|_| cursor.position_over(bounds))
+            .map(|position| self.grid_point(Pointer::new(position, bounds, state.cell)));
+        let visible_links = self.terminal.visible_links();
         let mut screen = self.terminal.with_term(|term| {
+            let links = Links {
+                hovered_mark: hovered_point.and_then(|point| term.grid()[point].hyperlink()),
+                hovered: hovered_point,
+                visible: visible_links,
+            };
             Screen::new(
                 term.renderable_content(),
+                &links,
                 self.appearance,
                 self.active && state.window_focused,
             )
@@ -225,11 +260,24 @@ impl<Message> Widget<Message, Theme, Renderer> for TerminalView<'_, Message> {
                 run.style.foreground = run.style.foreground.scale_alpha(DIMMED);
             }
         }
-        for run in &screen.runs {
-            draw_run(renderer, run, bounds, state.cell, self.appearance.font_size);
+        // iced compara cada capa con la del fotograma anterior por orden. Con una
+        // por fila, un cambio en una línea no obliga a repintar las siguientes.
+        let rows = (bounds.height / state.cell.height) as usize;
+        for row in 0..rows.max(1) {
+            renderer.with_layer(row_zone(bounds, state.cell, row), |renderer| {
+                if screen.separators.contains(&row) {
+                    draw_separator(renderer, row, bounds, state.cell, &self.appearance.palette);
+                }
+                for run in screen.runs.iter().filter(|run| run.row == row) {
+                    draw_run(renderer, run, bounds, state.cell, self.appearance.font_size);
+                }
+                if let Some(cursor) = screen.cursor.filter(|cursor| cursor.row == row) {
+                    draw_cursor(renderer, cursor, bounds, state.cell);
+                }
+            });
         }
-        if let Some(cursor) = screen.cursor {
-            draw_cursor(renderer, cursor, bounds, state.cell);
+        if let Some(link) = hovered_link {
+            draw_link_hint(renderer, &link, bounds, &self.appearance.palette);
         }
     }
 }
@@ -258,6 +306,7 @@ impl<Message> TerminalView<'_, Message> {
             keyboard::Event::KeyReleased { .. } => return false,
         };
 
+        let key = input::with_num_lock(key, modified_key);
         match keymap::shortcut(key, modifiers) {
             Some(Shortcut::Copy) => self.copy_selection(clipboard),
             Some(Shortcut::Paste) => self.paste(clipboard, ClipboardKind::Standard),
@@ -395,6 +444,11 @@ impl<Message> TerminalView<'_, Message> {
             .start_selection(kind, self.grid_point(pointer), pointer.side);
     }
 
+    fn link_under(&self, cursor: mouse::Cursor, bounds: Rectangle, cell: Size) -> Option<String> {
+        let pointer = Pointer::new(cursor.position_over(bounds)?, bounds, cell);
+        self.terminal.link_at(self.grid_point(pointer))
+    }
+
     fn grid_point(&self, pointer: Pointer) -> GridPoint {
         self.terminal.with_term(|term| {
             use alacritty_terminal::grid::Dimensions;
@@ -453,9 +507,53 @@ impl Pointer {
     }
 }
 
+/// Enlaces de la pantalla y el que está bajo el ratón.
+struct Links {
+    /// Primera y última celda de cada dirección escrita en el texto.
+    visible: Vec<(GridPoint, GridPoint)>,
+    hovered: Option<GridPoint>,
+    /// El que está bajo el ratón, si lo ha marcado un programa.
+    hovered_mark: Option<Hyperlink>,
+}
+
+#[derive(Debug, PartialEq)]
+enum LinkPart {
+    None,
+    Resting,
+    Hovered,
+}
+
+impl Links {
+    fn part_at(&self, point: GridPoint, cell: &Cell) -> LinkPart {
+        let hovered = if let Some(mark) = cell.hyperlink() {
+            if !links::is_safe(mark.uri()) {
+                return LinkPart::None;
+            }
+            self.hovered_mark == Some(mark)
+        } else {
+            let range = self
+                .visible
+                .iter()
+                .map(|(start, end)| *start..=*end)
+                .find(|range| range.contains(&point));
+            let Some(range) = range else {
+                return LinkPart::None;
+            };
+            self.hovered.is_some_and(|hovered| range.contains(&hovered))
+        };
+        if hovered {
+            LinkPart::Hovered
+        } else {
+            LinkPart::Resting
+        }
+    }
+}
+
 /// Contenido visible, ya resuelto a colores y agrupado para dibujarlo.
 struct Screen {
     runs: Vec<Run>,
+    /// Filas en las que empieza un comando.
+    separators: Vec<usize>,
     cursor: Option<Cursor>,
 }
 
@@ -473,10 +571,11 @@ struct Style {
     foreground: Color,
     background: Option<Color>,
     font: Font,
-    underline: bool,
+    underline: Option<Color>,
     strikeout: bool,
 }
 
+#[derive(Clone, Copy)]
 struct Cursor {
     row: usize,
     column: usize,
@@ -485,7 +584,12 @@ struct Cursor {
 }
 
 impl Screen {
-    fn new(content: RenderableContent<'_>, appearance: &Appearance, focused: bool) -> Self {
+    fn new(
+        content: RenderableContent<'_>,
+        links: &Links,
+        appearance: &Appearance,
+        focused: bool,
+    ) -> Self {
         let palette = &appearance.palette;
         let offset = content.display_offset as i32;
         let row_of = |point: GridPoint| (point.line.0 + offset) as usize;
@@ -498,6 +602,7 @@ impl Screen {
         };
 
         let mut runs: Vec<Run> = Vec::new();
+        let mut separators = Vec::new();
         for indexed in content.display_iter {
             let cell = indexed.cell;
             if cell
@@ -507,7 +612,25 @@ impl Screen {
                 continue;
             }
 
+            if indexed.point.column == 0
+                && cell
+                    .hyperlink()
+                    .is_some_and(|link| link.uri() == links::COMMAND_MARK)
+            {
+                separators.push(row_of(indexed.point));
+            }
+
             let mut style = Style::new(cell, content.colors, appearance);
+            match links.part_at(indexed.point, cell) {
+                LinkPart::None => {}
+                LinkPart::Resting => {
+                    style.underline = Some(style.foreground.scale_alpha(LINK_UNDERLINE));
+                }
+                LinkPart::Hovered => {
+                    style.foreground = palette.link();
+                    style.underline = Some(palette.link());
+                }
+            }
             if content
                 .selection
                 .is_some_and(|range| range.contains(indexed.point))
@@ -538,7 +661,11 @@ impl Screen {
             shape,
             color: cursor_color,
         });
-        Self { runs, cursor }
+        Self {
+            runs,
+            separators,
+            cursor,
+        }
     }
 }
 
@@ -607,7 +734,10 @@ impl Style {
             foreground,
             background,
             font,
-            underline: cell.flags.intersects(Flags::ALL_UNDERLINES),
+            underline: cell
+                .flags
+                .intersects(Flags::ALL_UNDERLINES)
+                .then_some(foreground),
             strikeout: cell.flags.contains(Flags::STRIKEOUT),
         }
     }
@@ -624,8 +754,8 @@ fn draw_run(renderer: &mut Renderer, run: &Run, bounds: Rectangle, cell: Size, f
         height: 1.0,
         ..area
     };
-    if run.style.underline {
-        fill(renderer, line(cell.height - 2.0), run.style.foreground);
+    if let Some(color) = run.style.underline {
+        fill(renderer, line(cell.height - 2.0), color);
     }
     if run.style.strikeout {
         fill(
@@ -635,19 +765,134 @@ fn draw_run(renderer: &mut Renderer, run: &Run, bounds: Rectangle, cell: Size, f
         );
     }
 
-    if run.text.trim().is_empty() {
-        return;
+    for (offset, word) in words(&run.text) {
+        let columns = if word.is_ascii() {
+            word.len()
+        } else {
+            run.columns
+        };
+        let area = cell_area(bounds, cell, run.column + offset, run.row, columns);
+        draw_word(renderer, word, &run.style, area, bounds, cell, font_size);
     }
+}
+
+/// Palabras de un texto y la columna en la que empiezan. Los espacios no se
+/// dibujan: iced no los guarda en su caché y los calcula en cada fotograma.
+fn words(text: &str) -> impl Iterator<Item = (usize, &str)> {
+    // Los textos de más de una celda son siempre ASCII: un byte, una columna.
+    text.split(' ')
+        .scan(0, |next, word| {
+            let start = *next;
+            *next += word.len() + 1;
+            Some((start, word))
+        })
+        .filter(|(_, word)| !word.trim().is_empty())
+}
+
+fn draw_word(
+    renderer: &mut Renderer,
+    word: &str,
+    style: &Style,
+    area: Rectangle,
+    bounds: Rectangle,
+    cell: Size,
+    font_size: f32,
+) {
     // `fill_text` no respeta `Wrapping::None`: con el ancho justo, parte la línea.
-    let size = Size::new(f32::INFINITY, cell.height);
+    let width = if word.is_ascii() {
+        UNWRAPPED
+    } else {
+        area.width
+    };
     let text = cell_text(
-        run.text.clone(),
-        run.style.font,
+        word.to_owned(),
+        style.font,
         font_size,
         cell.height,
-        size,
+        Size::new(width, cell.height),
     );
-    renderer.fill_text(text, area.position(), run.style.foreground, bounds);
+    // iced repinta entera la zona que se le indica: con la de toda la terminal,
+    // cada tecla lo redibujaría todo. El margen es para la cursiva y los iconos,
+    // que se salen un poco de su celda.
+    let zone = Rectangle {
+        x: area.x - cell.width,
+        width: area.width + 2.0 * cell.width,
+        y: area.y - OVERFLOW,
+        height: area.height + 2.0 * OVERFLOW,
+    };
+    let clip = zone.intersection(&bounds).unwrap_or(area);
+    renderer.fill_text(text, area.position(), style.foreground, clip);
+}
+
+/// Línea entre un comando y el siguiente, a media altura de su fila.
+fn draw_separator(
+    renderer: &mut Renderer,
+    row: usize,
+    bounds: Rectangle,
+    cell: Size,
+    palette: &Palette,
+) {
+    let line = Rectangle {
+        y: (bounds.y + (row as f32 + 0.5) * cell.height).round(),
+        height: 1.0,
+        ..bounds
+    };
+    fill(renderer, line, palette.foreground().scale_alpha(0.18));
+}
+
+/// Una fila, con sitio para las letras que se salen un poco de ella.
+fn row_zone(bounds: Rectangle, cell: Size, row: usize) -> Rectangle {
+    let zone = Rectangle {
+        y: bounds.y + row as f32 * cell.height - OVERFLOW,
+        height: cell.height + 2.0 * OVERFLOW,
+        ..bounds
+    };
+    zone.intersection(&bounds).unwrap_or(zone)
+}
+
+/// Explica cómo abrir el enlace y a dónde lleva, que puede no ser lo que se lee.
+fn draw_link_hint(renderer: &mut Renderer, link: &str, bounds: Rectangle, palette: &Palette) {
+    const HEIGHT: f32 = 26.0;
+    const PADDING: f32 = 10.0;
+
+    let key = if cfg!(target_os = "macos") {
+        "Cmd"
+    } else {
+        "Ctrl"
+    };
+    let label = cell_text(
+        format!("{key} + clic para abrir  {link}"),
+        Font::DEFAULT,
+        LABEL_SIZE,
+        HEIGHT,
+        Size::new(UNWRAPPED, HEIGHT),
+    );
+    let paragraph = Paragraph::with_text(label.as_ref());
+    let area = Rectangle {
+        y: bounds.y + bounds.height - HEIGHT,
+        width: (paragraph.min_width() + 2.0 * PADDING).min(bounds.width),
+        height: HEIGHT,
+        ..bounds
+    };
+    renderer.with_layer(area, |renderer| {
+        renderer.fill_quad(
+            Quad {
+                bounds: area,
+                border: Border::default().rounded(RADIUS),
+                ..Default::default()
+            },
+            Color {
+                a: 1.0,
+                ..palette.surface()
+            },
+        );
+        renderer.fill_text(
+            label,
+            Point::new(area.x + PADDING, area.y),
+            palette.foreground(),
+            area,
+        );
+    });
 }
 
 fn draw_cursor(renderer: &mut Renderer, cursor: Cursor, bounds: Rectangle, cell: Size) {
@@ -725,8 +970,7 @@ fn cell_text<T>(
         size: Pixels(font_size),
         line_height: text::LineHeight::Absolute(Pixels(line_height)),
         font,
-        // Con `Left`, iced coloca el árabe o el hebreo al final del ancho, que aquí
-        // es infinito, y `tiny-skia` aborta.
+        // Con `Left`, iced coloca el árabe o el hebreo fuera de su celda.
         align_x: text::Alignment::Default,
         align_y: alignment::Vertical::Top,
         shaping: text::Shaping::Advanced,
@@ -737,8 +981,6 @@ fn cell_text<T>(
 fn measure_cell(appearance: &Appearance) -> Size {
     // Con varias letras, el redondeo de una sola no se acumula en la línea.
     const SAMPLE: &str = "MMMMMMMMMMMMMMMMMMMM";
-    type Paragraph = <Renderer as text::Renderer>::Paragraph;
-
     let height = (appearance.font_size * LINE_HEIGHT).ceil();
     let text = cell_text(
         SAMPLE,
@@ -759,7 +1001,7 @@ mod tests {
 
     const SCREEN: Size<u32> = Size::new(200, 40);
 
-    fn draw(content: &str) -> Vec<u8> {
+    fn drawn(content: &str) -> Renderer {
         let mut renderer = block_on(<Renderer as Headless>::new(
             Font::MONOSPACE,
             Pixels(14.0),
@@ -775,7 +1017,7 @@ mod tests {
                 foreground: Color::WHITE,
                 background: None,
                 font: Font::MONOSPACE,
-                underline: false,
+                underline: None,
                 strikeout: false,
             },
         };
@@ -783,7 +1025,68 @@ mod tests {
 
         renderer.reset(bounds);
         draw_run(&mut renderer, &run, bounds, Size::new(8.0, 17.0), 14.0);
-        renderer.screenshot(SCREEN, 1.0, Color::BLACK)
+        renderer
+    }
+
+    fn draw(content: &str) -> Vec<u8> {
+        drawn(content).screenshot(SCREEN, 1.0, Color::BLACK)
+    }
+
+    /// Si un texto no es igual a sí mismo, iced repinta toda la pantalla con
+    /// cada tecla.
+    #[test]
+    fn unchanged_text_is_not_repainted() {
+        for content in ["hola", "ñ", "م"] {
+            let mut renderer = drawn(content);
+            let layers = renderer.layers();
+            let texts: Vec<_> = layers.iter().flat_map(|layer| &layer.text).collect();
+            assert!(!texts.is_empty());
+            for text in texts.iter().flat_map(|item| item.as_slice()) {
+                assert_eq!(text, text, "{content}");
+            }
+        }
+    }
+
+    /// Con transparencia, dos celdas vecinas que se pisan o dejan un hueco se
+    /// ven como una raya.
+    #[test]
+    fn adjacent_backgrounds_leave_no_seam() {
+        let mut renderer = drawn("");
+        let color = Color::from_rgba(1.0, 1.0, 1.0, 0.5);
+        for column in 0..10 {
+            let bounds = Rectangle::new(Point::new(column as f32 * 8.4, 0.0), Size::new(8.4, 17.0));
+            renderer.fill_quad(
+                Quad {
+                    bounds,
+                    ..Default::default()
+                },
+                color,
+            );
+        }
+        let pixels = renderer.screenshot(SCREEN, 1.0, Color::BLACK);
+        let row = &pixels[..84 * 4];
+        assert!(row.chunks(4).all(|pixel| pixel == &row[..4]), "{row:?}");
+    }
+
+    #[test]
+    fn only_the_link_under_the_mouse_stands_out() {
+        let at = |column: usize| GridPoint::new(0.into(), column.into());
+        let links = Links {
+            visible: vec![(at(2), at(5)), (at(8), at(9))],
+            hovered: Some(at(4)),
+            hovered_mark: None,
+        };
+        let part = |column| links.part_at(at(column), &Cell::default());
+        assert_eq!(part(1), LinkPart::None);
+        assert_eq!(part(2), LinkPart::Hovered);
+        assert_eq!(part(5), LinkPart::Hovered);
+        assert_eq!(part(8), LinkPart::Resting);
+    }
+
+    #[test]
+    fn words_keep_their_column() {
+        let found: Vec<_> = words("  ls  -la ").collect();
+        assert_eq!(found, [(2, "ls"), (6, "-la")]);
     }
 
     #[test]

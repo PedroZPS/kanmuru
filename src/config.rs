@@ -21,6 +21,7 @@ pub struct Config {
     pub blur: bool,
     pub font_family: Option<String>,
     pub font_size: f32,
+    pub font_weight: FontWeight,
     pub padding: f32,
     pub cursor: Cursor,
     /// Usar la barra de título del sistema en vez de la propia.
@@ -42,6 +43,16 @@ pub enum Cursor {
     Underline,
 }
 
+/// Grosor del texto normal. `Medium` se lee mejor sobre fondos oscuros; si
+/// la fuente no lo trae, se usa el que tenga más parecido.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum FontWeight {
+    Normal,
+    #[default]
+    Medium,
+}
+
 /// Un ajuste que se puede cambiar desde la aplicación.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Setting {
@@ -49,6 +60,7 @@ pub enum Setting {
     Opacity(f32),
     FontFamily(String),
     FontSize(f32),
+    FontWeight(FontWeight),
     Padding(f32),
     Cursor(Cursor),
     SystemTitleBar(bool),
@@ -63,6 +75,7 @@ impl Default for Config {
             blur: true,
             font_family: None,
             font_size: 14.0,
+            font_weight: FontWeight::default(),
             padding: 12.0,
             cursor: Cursor::default(),
             system_title_bar: false,
@@ -100,6 +113,7 @@ impl Config {
             Setting::Opacity(opacity) => self.opacity = opacity,
             Setting::FontFamily(family) => self.font_family = Some(family),
             Setting::FontSize(size) => self.font_size = size,
+            Setting::FontWeight(weight) => self.font_weight = weight,
             Setting::Padding(padding) => self.padding = padding,
             Setting::Cursor(cursor) => self.cursor = cursor,
             Setting::SystemTitleBar(system) => self.system_title_bar = system,
@@ -133,6 +147,7 @@ impl Setting {
             Self::Opacity(opacity) => ("opacity", value(decimal(*opacity))),
             Self::FontFamily(family) => ("font_family", value(family)),
             Self::FontSize(size) => ("font_size", value(decimal(*size))),
+            Self::FontWeight(weight) => ("font_weight", value(name_of(weight)?)),
             Self::Padding(padding) => ("padding", value(decimal(*padding))),
             Self::Cursor(cursor) => ("cursor", value(name_of(cursor)?)),
             Self::SystemTitleBar(system) => ("system_title_bar", value(*system)),
@@ -271,6 +286,7 @@ mod tests {
             Setting::Opacity(0.7),
             Setting::FontFamily("Una \"rara\"".to_owned()),
             Setting::FontSize(18.0),
+            Setting::FontWeight(FontWeight::Normal),
             Setting::Padding(3.0),
             Setting::Cursor(Cursor::Beam),
             Setting::SystemTitleBar(true),

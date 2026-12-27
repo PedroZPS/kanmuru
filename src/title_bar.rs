@@ -172,27 +172,6 @@ pub fn resize_edges<'a>() -> Element<'a, Message> {
     .into()
 }
 
-/// Fondo de toda la ventana, con esquinas redondeadas si flota.
-pub fn window_style(palette: &Palette, opacity: f32, floating: bool) -> container::Style {
-    let border = if floating {
-        Border {
-            color: palette.foreground().scale_alpha(0.15),
-            width: 1.0,
-            radius: 10.0.into(),
-        }
-    } else {
-        Border {
-            color: Color::TRANSPARENT,
-            ..Default::default()
-        }
-    };
-    container::Style {
-        background: Some(palette.background().scale_alpha(opacity).into()),
-        border,
-        ..Default::default()
-    }
-}
-
 /// Si el título termina en una ruta, solo la carpeta: es lo que distingue
 /// unas pestañas de otras.
 fn tab_label(title: &str) -> &str {

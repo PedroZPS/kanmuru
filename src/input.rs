@@ -32,6 +32,15 @@ pub fn encode_key(
     }
 }
 
+/// En el teclado numérico, `key` es siempre la tecla de moverse (Insert,
+/// flechas…); el número que escribe con Bloq Núm solo está en `modified_key`.
+pub fn with_num_lock<'a>(key: &'a Key, modified_key: &'a Key) -> &'a Key {
+    match (key, modified_key) {
+        (Key::Named(_) | Key::Unidentified, Key::Character(_)) => modified_key,
+        _ => key,
+    }
+}
+
 /// Prepara un texto pegado. Con `bracketed`, el programa sabe que es un pegado
 /// y no ejecuta cada línea.
 pub fn encode_paste(text: &str, bracketed: bool) -> Vec<u8> {
@@ -173,6 +182,17 @@ fn modifier_code(modifiers: Modifiers) -> u8 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn numeric_keypad_writes_numbers_only_with_num_lock() {
+        let (insert, zero) = (Key::Named(Named::Insert), Key::Character("0".into()));
+        let encode = |modified| {
+            let key = with_num_lock(&insert, modified);
+            encode_key(key, Some("0"), Modifiers::empty(), TermMode::NONE)
+        };
+        assert_eq!(encode(&zero), Some(b"0".to_vec()));
+        assert_eq!(encode(&insert), Some(b"\x1b[2~".to_vec()));
+    }
 
     const NONE: Modifiers = Modifiers::empty();
     const LEGACY: TermMode = TermMode::NONE;
