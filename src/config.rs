@@ -1,33 +1,68 @@
 use std::ops::RangeInclusive;
-use std::path::PathBuf;
-use std::{env, fs, io};
+use std::path::{Path, PathBuf};
+use std::{env, fmt, fs, io};
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
+use toml_edit::{DocumentMut, value};
 
-use crate::palette::Palette;
+use crate::palette::{ColorOverrides, Palette};
+use crate::themes::ThemeName;
 
+pub const OPACITIES: RangeInclusive<f32> = 0.0..=1.0;
 pub const FONT_SIZES: RangeInclusive<f32> = 6.0..=72.0;
+pub const PADDINGS: RangeInclusive<f32> = 0.0..=48.0;
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Config {
+    pub theme: ThemeName,
     pub opacity: f32,
     pub font_family: Option<String>,
     pub font_size: f32,
+    pub padding: f32,
+    pub cursor: Cursor,
+    /// Usar la barra de título del sistema en vez de la propia.
+    pub system_title_bar: bool,
     pub shell: Option<String>,
     pub shell_args: Vec<String>,
-    pub colors: Palette,
+    /// Cambios sobre los colores del tema.
+    colors: ColorOverrides,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Cursor {
+    #[default]
+    Block,
+    Beam,
+    Underline,
+}
+
+/// Un ajuste que se puede cambiar desde la aplicación.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Setting {
+    Theme(ThemeName),
+    Opacity(f32),
+    FontFamily(String),
+    FontSize(f32),
+    Padding(f32),
+    Cursor(Cursor),
+    SystemTitleBar(bool),
 }
 
 impl Default for Config {
     fn default() -> Self {
         Self {
-            opacity: 0.85,
+            theme: ThemeName::default(),
+            opacity: 0.93,
             font_family: None,
             font_size: 14.0,
+            padding: 12.0,
+            cursor: Cursor::default(),
+            system_title_bar: false,
             shell: None,
             shell_args: Vec::new(),
-            colors: Palette::default(),
+            colors: ColorOverrides::default(),
         }
     }
 }
@@ -39,12 +74,7 @@ impl Config {
         let Some(path) = path() else {
             return (Self::default(), None);
         };
-        let result = match fs::read_to_string(&path) {
-            Ok(text) => Self::parse(&text),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Self::default()),
-            Err(error) => Err(error.to_string()),
-        };
-        match result {
+        match read(&path).and_then(|text| Self::parse(&text)) {
             Ok(config) => (config, None),
             Err(error) => (
                 Self::default(),
@@ -53,20 +83,120 @@ impl Config {
         }
     }
 
+    pub fn palette(&self) -> Palette {
+        self.theme.palette().with(&self.colors)
+    }
+
+    pub fn apply(&mut self, setting: Setting) {
+        match setting {
+            Setting::Theme(theme) => self.theme = theme,
+            Setting::Opacity(opacity) => self.opacity = opacity,
+            Setting::FontFamily(family) => self.font_family = Some(family),
+            Setting::FontSize(size) => self.font_size = size,
+            Setting::Padding(padding) => self.padding = padding,
+            Setting::Cursor(cursor) => self.cursor = cursor,
+            Setting::SystemTitleBar(system) => self.system_title_bar = system,
+        }
+    }
+
     fn parse(text: &str) -> Result<Self, String> {
         let config: Self = toml::from_str(text).map_err(|error| error.to_string())?;
-        if !(0.0..=1.0).contains(&config.opacity) {
-            return Err("opacity debe estar entre 0 y 1".to_owned());
-        }
-        if !FONT_SIZES.contains(&config.font_size) {
-            return Err(format!(
-                "font_size debe estar entre {} y {}",
-                FONT_SIZES.start(),
-                FONT_SIZES.end()
-            ));
-        }
+        check("opacity", config.opacity, &OPACITIES)?;
+        check("font_size", config.font_size, &FONT_SIZES)?;
+        check("padding", config.padding, &PADDINGS)?;
         Ok(config)
     }
+}
+
+impl Setting {
+    /// Guarda el ajuste en el archivo, sin tocar lo demás.
+    pub fn save(&self) -> Result<(), String> {
+        let path = path().ok_or("no se encuentra la carpeta personal")?;
+        let text = self.write_to(&read(&path)?)?;
+        replace(&path, &text).map_err(|error| format!("{}: {error}", path.display()))
+    }
+
+    fn write_to(&self, text: &str) -> Result<String, String> {
+        let mut document: DocumentMut = text
+            .parse()
+            .map_err(|error: toml_edit::TomlError| error.to_string())?;
+        let (name, new) = match self {
+            Self::Theme(theme) => ("theme", value(name_of(theme)?)),
+            Self::Opacity(opacity) => ("opacity", value(decimal(*opacity))),
+            Self::FontFamily(family) => ("font_family", value(family)),
+            Self::FontSize(size) => ("font_size", value(decimal(*size))),
+            Self::Padding(padding) => ("padding", value(decimal(*padding))),
+            Self::Cursor(cursor) => ("cursor", value(name_of(cursor)?)),
+            Self::SystemTitleBar(system) => ("system_title_bar", value(*system)),
+        };
+
+        match document.get_mut(name).and_then(|item| item.as_value_mut()) {
+            // Conserva el comentario que haya en la misma línea.
+            Some(old) => {
+                let decor = old.decor().clone();
+                *old = new.into_value().map_err(|_| "valor no válido")?;
+                *old.decor_mut() = decor;
+            }
+            None => document[name] = new,
+        }
+        Ok(document.to_string())
+    }
+}
+
+impl Cursor {
+    pub const ALL: [Self; 3] = [Self::Block, Self::Beam, Self::Underline];
+}
+
+impl fmt::Display for Cursor {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(match self {
+            Self::Block => "Bloque",
+            Self::Beam => "Barra",
+            Self::Underline => "Subrayado",
+        })
+    }
+}
+
+fn check(name: &str, value: f32, range: &RangeInclusive<f32>) -> Result<(), String> {
+    if range.contains(&value) {
+        return Ok(());
+    }
+    let (start, end) = (range.start(), range.end());
+    Err(format!("{name} debe estar entre {start} y {end}"))
+}
+
+/// Nombre con el que `serde` escribe una opción.
+fn name_of(option: &impl Serialize) -> Result<String, String> {
+    let value = toml::Value::try_from(option).map_err(|error| error.to_string())?;
+    value
+        .as_str()
+        .map(str::to_owned)
+        .ok_or_else(|| "opción sin nombre".to_owned())
+}
+
+/// Evita que 0.93 se guarde como 0.9300000071525574.
+fn decimal(value: f32) -> f64 {
+    (f64::from(value) * 100.0).round() / 100.0
+}
+
+fn read(path: &Path) -> Result<String, String> {
+    match fs::read_to_string(path) {
+        Ok(text) => Ok(text),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(String::new()),
+        Err(error) => Err(error.to_string()),
+    }
+}
+
+/// Escribe en otro archivo y lo renombra, para no dejar uno a medias.
+fn replace(path: &Path, text: &str) -> io::Result<()> {
+    // Si es un enlace a otra carpeta, como hacen los dotfiles, se respeta.
+    let path = fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
+    if let Some(folder) = path.parent() {
+        fs::create_dir_all(folder)?;
+    }
+    let temporary = path.with_extension("toml.tmp");
+    fs::write(&temporary, text)?;
+    fs::rename(&temporary, &path)
 }
 
 fn path() -> Option<PathBuf> {
@@ -101,20 +231,47 @@ mod tests {
 
     #[test]
     fn mistakes_are_reported() {
-        assert!(
-            Config::parse("opacity = 2")
-                .unwrap_err()
-                .contains("opacity")
+        let error = |text| Config::parse(text).unwrap_err();
+        assert!(error("opacity = 2").contains("opacity"));
+        assert!(error("opacidad = 1").contains("opacidad"));
+        assert!(error("[colors]\nbackground = 'azul'").contains("azul"));
+    }
+
+    #[test]
+    fn colors_change_only_part_of_the_theme() {
+        let config = Config::parse("theme = 'light'\n[colors]\nbackground = '#000000'").unwrap();
+        let theme = ThemeName::Light.palette();
+        assert_ne!(config.palette().background(), theme.background());
+        assert_eq!(config.palette().foreground(), theme.foreground());
+    }
+
+    #[test]
+    fn saving_keeps_comments_and_other_settings() {
+        let before = "# Mi nota\nopacity = 0.5 # poca\n\nshell = \"fish\"\n\n[colors]\n";
+        let after = Setting::Opacity(0.93).write_to(before).unwrap();
+        assert_eq!(
+            after,
+            "# Mi nota\nopacity = 0.93 # poca\n\nshell = \"fish\"\n\n[colors]\n"
         );
-        assert!(
-            Config::parse("opacidad = 1")
-                .unwrap_err()
-                .contains("opacidad")
-        );
-        assert!(
-            Config::parse("[colors]\nbackground = 'azul'")
-                .unwrap_err()
-                .contains("azul")
-        );
+    }
+
+    #[test]
+    fn every_setting_can_be_read_back() {
+        let settings = [
+            Setting::Theme(ThemeName::Catppuccin),
+            Setting::Opacity(0.7),
+            Setting::FontFamily("Una \"rara\"".to_owned()),
+            Setting::FontSize(18.0),
+            Setting::Padding(3.0),
+            Setting::Cursor(Cursor::Beam),
+            Setting::SystemTitleBar(true),
+        ];
+        let mut expected = Config::default();
+        let mut text = "[colors]\n".to_owned();
+        for setting in settings {
+            text = setting.write_to(&text).unwrap();
+            expected.apply(setting);
+        }
+        assert_eq!(Config::parse(&text), Ok(expected));
     }
 }

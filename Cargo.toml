@@ -19,6 +19,7 @@ alacritty_terminal = "0.26"
 iced = { version = "0.14", default-features = false, features = ["advanced", "crisp", "thread-pool", "tiny-skia", "wayland", "x11"] }
 serde = { version = "1.0.230", features = ["derive"] }
 toml = "1.2.3"
+toml_edit = "0.25.22"
 
 [profile.release]
 lto = "thin"

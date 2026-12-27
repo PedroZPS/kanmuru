@@ -14,8 +14,10 @@ use alacritty_terminal::sync::FairMutex;
 use alacritty_terminal::term::search::{Match, RegexIter, RegexSearch};
 use alacritty_terminal::term::{self, Term, TermMode};
 use alacritty_terminal::tty;
+use alacritty_terminal::vte::ansi::{CursorShape, CursorStyle};
 use iced::futures::channel::mpsc::{self, UnboundedReceiver, UnboundedSender};
 
+use crate::config::Cursor;
 use crate::palette::Palette;
 use crate::{input, links, process};
 
@@ -36,6 +38,7 @@ pub struct Launch {
     pub program: Option<String>,
     pub args: Vec<String>,
     pub directory: Option<PathBuf>,
+    pub cursor: Cursor,
 }
 
 struct Search {
@@ -69,11 +72,7 @@ impl Terminal {
             cell_width: 8,
             cell_height: 16,
         };
-        let config = term::Config {
-            kitty_keyboard: true,
-            ..Default::default()
-        };
-        let term = Term::new(config, &GridSize(size), listener.clone());
+        let term = Term::new(options(launch.cursor), &GridSize(size), listener.clone());
         let term = Arc::new(FairMutex::new(term));
 
         let options = tty::Options {
@@ -99,6 +98,10 @@ impl Terminal {
             redraw_pending,
         };
         Ok((terminal, events))
+    }
+
+    pub fn set_cursor(&self, cursor: Cursor) {
+        self.term.lock().set_options(options(cursor));
     }
 
     pub fn handle(&self, event: Event, palette: &Palette) -> Update {
@@ -252,6 +255,22 @@ impl Drop for Terminal {
     }
 }
 
+fn options(cursor: Cursor) -> term::Config {
+    let shape = match cursor {
+        Cursor::Block => CursorShape::Block,
+        Cursor::Beam => CursorShape::Beam,
+        Cursor::Underline => CursorShape::Underline,
+    };
+    term::Config {
+        kitty_keyboard: true,
+        default_cursor_style: CursorStyle {
+            shape,
+            blinking: false,
+        },
+        ..Default::default()
+    }
+}
+
 fn pattern(regex: &str) -> io::Result<RegexSearch> {
     RegexSearch::new(regex).map_err(io::Error::other)
 }
@@ -323,7 +342,7 @@ mod tests {
         let launch = Launch {
             program: Some("sleep".to_owned()),
             args: vec!["60".to_owned()],
-            directory: None,
+            ..Default::default()
         };
         let (terminal, _) = Terminal::spawn(launch).unwrap();
         let mut parser: Processor = Processor::new();

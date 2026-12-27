@@ -6,10 +6,14 @@ mod links;
 mod mouse;
 mod palette;
 mod process;
+mod settings_panel;
 mod tabs;
 mod terminal;
 mod terminal_view;
+mod themes;
+mod title_bar;
 mod view;
+mod widgets;
 
 fn main() -> iced::Result {
     app::run()

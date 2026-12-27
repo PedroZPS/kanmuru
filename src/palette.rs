@@ -1,48 +1,78 @@
 use alacritty_terminal::term::color::Colors;
 use alacritty_terminal::vte::ansi::{Color as AnsiColor, NamedColor, Rgb};
-use iced::Color;
+use iced::{Color, Theme};
 use serde::Deserialize;
 
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-#[serde(default, deny_unknown_fields)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Palette {
-    foreground: Hex,
-    background: Hex,
-    selection: Hex,
-    /// Los ocho colores básicos y sus variantes claras.
-    ansi: [Hex; 16],
+    foreground: Rgb,
+    background: Rgb,
+    selection: Rgb,
+    ansi: [Rgb; 16],
 }
 
-impl Default for Palette {
-    fn default() -> Self {
-        Self {
-            foreground: Hex(rgb(0xd8d8d8)),
-            background: Hex(rgb(0x16181d)),
-            selection: Hex(rgb(0x3b4a66)),
-            ansi: [
-                0x24272e, 0xe06c75, 0x98c379, 0xe5c07b, 0x61afef, 0xc678dd, 0x56b6c2, 0xc8ccd4,
-                0x6b7280, 0xf0868e, 0xb1d696, 0xf2d399, 0x82c4f8, 0xd79be8, 0x7accd6, 0xffffff,
-            ]
-            .map(|hex| Hex(rgb(hex))),
-        }
-    }
+/// Colores que sustituyen a los del tema.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ColorOverrides {
+    foreground: Option<Hex>,
+    background: Option<Hex>,
+    selection: Option<Hex>,
+    /// Los ocho colores básicos y sus variantes claras.
+    ansi: Option<[Hex; 16]>,
 }
 
 impl Palette {
+    pub fn new(foreground: u32, background: u32, selection: u32, ansi: [u32; 16]) -> Self {
+        Self {
+            foreground: rgb(foreground),
+            background: rgb(background),
+            selection: rgb(selection),
+            ansi: ansi.map(rgb),
+        }
+    }
+
+    pub fn with(self, overrides: &ColorOverrides) -> Self {
+        let pick = |new: Option<Hex>, old| new.map_or(old, |hex| hex.0);
+        Self {
+            foreground: pick(overrides.foreground, self.foreground),
+            background: pick(overrides.background, self.background),
+            selection: pick(overrides.selection, self.selection),
+            ansi: overrides
+                .ansi
+                .map_or(self.ansi, |ansi| ansi.map(|hex| hex.0)),
+        }
+    }
+
+    /// Tema para los botones, listas y deslizadores de la aplicación.
+    pub fn widget_theme(&self) -> Theme {
+        Theme::custom(
+            "Terminal",
+            iced::theme::Palette {
+                background: self.background(),
+                text: self.foreground(),
+                primary: self.accent(),
+                success: to_iced(self.ansi[2]),
+                warning: to_iced(self.ansi[3]),
+                danger: to_iced(self.ansi[1]),
+            },
+        )
+    }
+
     pub fn foreground(&self) -> Color {
-        to_iced(self.foreground.0)
+        to_iced(self.foreground)
     }
 
     pub fn background(&self) -> Color {
-        to_iced(self.background.0)
+        to_iced(self.background)
     }
 
     pub fn selection(&self) -> Color {
-        to_iced(self.selection.0)
+        to_iced(self.selection)
     }
 
     pub fn accent(&self) -> Color {
-        to_iced(self.ansi[4].0)
+        to_iced(self.ansi[4])
     }
 
     pub fn resolve(&self, color: AnsiColor, overrides: &Colors) -> Color {
@@ -65,7 +95,7 @@ impl Palette {
         const DIM_FOREGROUND: usize = NamedColor::DimForeground as usize;
 
         match index {
-            0..=15 => self.ansi[index].0,
+            0..=15 => self.ansi[index],
             16..=231 => {
                 let level = |step: usize| if step == 0 { 0 } else { (55 + step * 40) as u8 };
                 let index = index - 16;
@@ -83,10 +113,10 @@ impl Palette {
                     b: gray,
                 }
             }
-            NAMED_BACKGROUND => self.background.0,
-            DIM_BLACK..=DIM_WHITE => self.ansi[index - DIM_BLACK].0 * 0.66,
-            DIM_FOREGROUND => self.foreground.0 * 0.66,
-            _ => self.foreground.0,
+            NAMED_BACKGROUND => self.background,
+            DIM_BLACK..=DIM_WHITE => self.ansi[index - DIM_BLACK] * 0.66,
+            DIM_FOREGROUND => self.foreground * 0.66,
+            _ => self.foreground,
         }
     }
 }
@@ -123,10 +153,11 @@ fn to_iced(color: Rgb) -> Color {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::themes::ThemeName;
 
     #[test]
     fn color_cube_and_grays_match_xterm() {
-        let palette = Palette::default();
+        let palette = ThemeName::Original.palette();
         assert_eq!(palette.default_color(16), rgb(0x000000));
         assert_eq!(palette.default_color(208), rgb(0xff8700));
         assert_eq!(palette.default_color(231), rgb(0xffffff));
@@ -136,11 +167,11 @@ mod tests {
 
     #[test]
     fn program_can_override_a_color() {
-        let palette = Palette::default();
+        let palette = ThemeName::Original.palette();
         let mut overrides = Colors::default();
         overrides[1] = Some(rgb(0x123456));
 
         assert_eq!(palette.resolve_index(1, &overrides), rgb(0x123456));
-        assert_eq!(palette.resolve_index(2, &overrides), palette.ansi[2].0);
+        assert_eq!(palette.resolve_index(2, &overrides), palette.ansi[2]);
     }
 }

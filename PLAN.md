@@ -1,7 +1,7 @@
 # Plan
 
 Terminal ligera para Linux y macOS 13+, en Rust.
-Este archivo es temporal: se borra al terminar la fase 4.
+Este archivo es temporal: se borra al terminar todas las fases.
 
 ## Alcance
 
@@ -12,7 +12,7 @@ No: IA integrada, cuentas, nube, telemetría, editor de código.
 
 - `iced` 0.14, dibujando con la CPU: ventana y pestañas; su `pane_grid` da los paneles.
 - `alacritty_terminal`: shell, pantalla, historial y selección.
-- `serde` + `toml`: configuración.
+- `serde` + `toml`: configuración. `toml_edit` la guarda sin borrar los comentarios.
 - `fish`: autocompletado. Se elige con `shell` en la configuración.
 
 Se descartó `iced_term`: no permite copiar al seleccionar, no protege el pegado de varias líneas y no envía la rueda a los programas.
@@ -47,3 +47,10 @@ Pendiente de probar a mano: la rueda con un ratón físico.
 - [x] Paquete `.deb`
 - [x] Buscar en el historial
 - [x] Abrir enlaces, cambiar el tamaño de letra y avisar al cerrar
+
+### 5. Aspecto y configuración
+
+- [x] Temas, margen, forma del cursor y paneles discretos
+- [x] Panel de configuración
+- [x] Una sola barra, con opción de volver a la del sistema
+- [ ] Probar en un Mac el hueco para sus botones de ventana

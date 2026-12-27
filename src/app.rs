@@ -1,26 +1,37 @@
 use std::path::PathBuf;
+use std::time::{Duration, Instant};
 
 use alacritty_terminal::index::Direction;
 use iced::keyboard::{self, key::Named};
 use iced::widget::pane_grid::{Pane, ResizeEvent};
-use iced::{Font, Size, Subscription, Task, Theme, widget, window};
+use iced::{Color, Font, Size, Subscription, Task, Theme, widget, window};
 
-use crate::config::{Config, FONT_SIZES};
+use crate::config::{Config, FONT_SIZES, Setting};
 use crate::keymap::{Command, Zoom};
 use crate::links;
+use crate::settings_panel::monospaced_fonts;
 use crate::tabs::{Closed, Tabs};
 use crate::terminal::{Event, Launch, Terminal, Update};
 use crate::terminal_view::Appearance;
 use crate::view;
 
 pub const SEARCH_INPUT: &str = "search";
+const WINDOW_SIZE: Size = Size::new(900.0, 560.0);
+const DOUBLE_CLICK: Duration = Duration::from_millis(400);
 
 pub struct App {
     pub tabs: Option<Tabs<Session>>,
     pub appearance: Appearance,
     pub notice: Option<String>,
     pub overlay: Option<Overlay>,
-    config: Config,
+    /// Fuentes que ofrecer en el panel de configuración, si está abierto.
+    pub settings: Option<Vec<String>>,
+    pub config: Config,
+    pub maximized: bool,
+    pub window_size: Size,
+    /// Ajuste que se está arrastrando, aún sin guardar.
+    preview: Option<Setting>,
+    title_bar_pressed: Option<Instant>,
     next_id: u64,
 }
 
@@ -36,6 +47,13 @@ pub enum Target {
     Pane,
     Tab(usize),
     Window,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub enum WindowAction {
+    Minimize,
+    ToggleMaximize,
+    Resize(window::Direction),
 }
 
 /// Un shell abierto y el título que ha pedido.
@@ -61,41 +79,58 @@ pub enum Message {
     FocusPane(Pane),
     ResizePane(ResizeEvent),
     DismissNotice,
+    Change(Setting),
+    /// Como `Change`, pero sin guardar hasta `SavePreview`.
+    Preview(Setting),
+    SavePreview,
+    GrabTitleBar,
+    Window(WindowAction),
+    Resized(Size),
+    Maximized(bool),
 }
 
 pub fn run() -> iced::Result {
-    iced::application(App::new, App::update, view::app)
-        .title(App::title)
-        .style(|app: &App, _: &Theme| iced::theme::Style {
-            background_color: app
-                .appearance
-                .palette
-                .background()
-                .scale_alpha(app.config.opacity),
-            text_color: app.appearance.palette.foreground(),
-        })
-        .theme(Theme::Dark)
-        .subscription(App::subscription)
-        .window(window::Settings {
-            size: Size::new(900.0, 560.0),
-            transparent: true,
-            // Lo decide la aplicación, que antes avisa si hay algo en marcha.
-            exit_on_close_request: false,
-            platform_specific: platform_settings(),
-            ..Default::default()
-        })
-        .run()
+    let (config, notice) = Config::load();
+    let decorations = config.system_title_bar || cfg!(target_os = "macos");
+
+    iced::application(
+        move || App::new(config.clone(), notice.clone()),
+        App::update,
+        view::app,
+    )
+    .title(App::title)
+    .style(|app: &App, _: &Theme| iced::theme::Style {
+        // El fondo lo pinta la vista, para poder redondear las esquinas.
+        background_color: Color::TRANSPARENT,
+        text_color: app.appearance.palette.foreground(),
+    })
+    .theme(|app: &App| app.appearance.widgets.clone())
+    .subscription(App::subscription)
+    .window(window::Settings {
+        size: WINDOW_SIZE,
+        transparent: true,
+        decorations,
+        // Lo decide la aplicación, que antes avisa si hay algo en marcha.
+        exit_on_close_request: false,
+        platform_specific: platform_settings(),
+        ..Default::default()
+    })
+    .run()
 }
 
 impl App {
-    fn new() -> (Self, Task<Message>) {
-        let (config, notice) = Config::load();
+    fn new(config: Config, notice: Option<String>) -> (Self, Task<Message>) {
         let mut app = Self {
             tabs: None,
             appearance: appearance(&config),
             notice,
             overlay: None,
+            settings: None,
             config,
+            maximized: false,
+            window_size: WINDOW_SIZE,
+            preview: None,
+            title_bar_pressed: None,
             next_id: 0,
         };
         let task = app.open(None, |app, session| app.tabs = Some(Tabs::new(session)));
@@ -113,14 +148,18 @@ impl App {
     }
 
     fn subscription(&self) -> Subscription<Message> {
-        let close = window::close_requests().map(|_| Message::Close(Target::Window));
-        if self.overlay.is_none() {
-            return close;
-        }
-        Subscription::batch([
-            close,
-            iced::event::listen_with(|event, _, _| overlay_key(&event)),
-        ])
+        let overlay = self
+            .overlay
+            .is_some()
+            .then(|| iced::event::listen_with(|event, _, _| overlay_key(&event)));
+        Subscription::batch(
+            [
+                window::close_requests().map(|_| Message::Close(Target::Window)),
+                window::resize_events().map(|(_, size)| Message::Resized(size)),
+            ]
+            .into_iter()
+            .chain(overlay),
+        )
     }
 
     fn update(&mut self, message: Message) -> Task<Message> {
@@ -163,8 +202,84 @@ impl App {
                 }
             }
             Message::DismissNotice => self.notice = None,
+            Message::Change(setting) => {
+                self.save(&setting);
+                return self.apply(setting);
+            }
+            Message::Preview(setting) => {
+                self.preview = Some(setting.clone());
+                return self.apply(setting);
+            }
+            Message::SavePreview => {
+                if let Some(setting) = self.preview.take() {
+                    self.save(&setting);
+                }
+            }
+            Message::GrabTitleBar => return self.grab_title_bar(),
+            Message::Window(action) => {
+                return with_window(move |window| match action {
+                    WindowAction::Minimize => window::minimize(window, true),
+                    WindowAction::ToggleMaximize => window::toggle_maximize(window),
+                    WindowAction::Resize(direction) => window::drag_resize(window, direction),
+                });
+            }
+            Message::Resized(size) => {
+                self.window_size = size;
+                return with_window(|window| window::is_maximized(window).map(Message::Maximized));
+            }
+            Message::Maximized(maximized) => self.maximized = maximized,
         }
         Task::none()
+    }
+
+    /// Si la aplicación dibuja los botones de la ventana, en vez del sistema.
+    pub fn draws_window_buttons(&self) -> bool {
+        !self.config.system_title_bar && !cfg!(target_os = "macos")
+    }
+
+    fn apply(&mut self, setting: Setting) -> Task<Message> {
+        let had_title_bar = self.config.system_title_bar;
+        if let Setting::FontFamily(family) = &setting {
+            self.appearance.font = font(family);
+        }
+        if let Setting::Cursor(cursor) = setting {
+            self.with_tabs(|tabs| {
+                tabs.iter()
+                    .for_each(|session| session.terminal.set_cursor(cursor));
+            });
+        }
+        self.config.apply(setting);
+
+        let palette = self.config.palette();
+        self.appearance.widgets = palette.widget_theme();
+        self.appearance.palette = palette;
+        self.appearance.font_size = self.config.font_size;
+
+        if self.config.system_title_bar == had_title_bar {
+            Task::none()
+        } else {
+            with_window(window::toggle_decorations)
+        }
+    }
+
+    fn save(&mut self, setting: &Setting) {
+        if let Err(error) = setting.save() {
+            self.notice = Some(format!("No se pudo guardar la configuración: {error}"));
+        }
+    }
+
+    /// Un clic mueve la ventana; dos seguidos la maximizan.
+    fn grab_title_bar(&mut self) -> Task<Message> {
+        let double = self
+            .title_bar_pressed
+            .is_some_and(|pressed| pressed.elapsed() < DOUBLE_CLICK);
+        if double {
+            self.title_bar_pressed = None;
+            with_window(window::toggle_maximize)
+        } else {
+            self.title_bar_pressed = Some(Instant::now());
+            with_window(window::drag)
+        }
     }
 
     fn with_tabs(&mut self, change: impl FnOnce(&mut Tabs<Session>)) {
@@ -258,6 +373,12 @@ impl App {
                 return widget::operation::focus(SEARCH_INPUT);
             }
             Command::Zoom(zoom) => self.zoom(zoom),
+            Command::ToggleSettings => {
+                self.settings = match self.settings {
+                    Some(_) => None,
+                    None => Some(monospaced_fonts()),
+                };
+            }
             Command::NextTab => self.with_tabs(Tabs::select_next),
             Command::PreviousTab => self.with_tabs(Tabs::select_previous),
             Command::Focus(direction) => self.with_tabs(|tabs| tabs.focus_adjacent(direction)),
@@ -297,6 +418,7 @@ impl App {
             program: self.config.shell.clone(),
             args: self.config.shell_args.clone(),
             directory,
+            cursor: self.config.cursor,
         };
         match Terminal::spawn(launch) {
             Ok((terminal, events)) => {
@@ -330,7 +452,17 @@ fn platform_settings() -> window::settings::PlatformSpecific {
     }
 }
 
-#[cfg(not(target_os = "linux"))]
+/// Los botones del sistema quedan sobre la barra de la aplicación.
+#[cfg(target_os = "macos")]
+fn platform_settings() -> window::settings::PlatformSpecific {
+    window::settings::PlatformSpecific {
+        title_hidden: true,
+        titlebar_transparent: true,
+        fullsize_content_view: true,
+    }
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 fn platform_settings() -> window::settings::PlatformSpecific {
     window::settings::PlatformSpecific::default()
 }
@@ -357,15 +489,21 @@ fn exit_if_last(closed: Closed) -> Task<Message> {
     }
 }
 
+fn with_window(action: impl Fn(window::Id) -> Task<Message> + Send + 'static) -> Task<Message> {
+    window::latest().and_then(action)
+}
+
+/// iced pide nombres `'static`: cada fuente elegida ocupa unos bytes hasta salir.
+fn font(family: &str) -> Font {
+    Font::with_name(family.to_owned().leak())
+}
+
 fn appearance(config: &Config) -> Appearance {
-    let font = match &config.font_family {
-        // iced pide nombres `'static`. Se lee una sola vez, al arrancar.
-        Some(family) => Font::with_name(family.clone().leak()),
-        None => Font::MONOSPACE,
-    };
+    let palette = config.palette();
     Appearance {
-        font,
+        font: config.font_family.as_deref().map_or(Font::MONOSPACE, font),
         font_size: config.font_size,
-        palette: config.colors.clone(),
+        widgets: palette.widget_theme(),
+        palette,
     }
 }

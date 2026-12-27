@@ -27,11 +27,14 @@ use crate::terminal::Terminal;
 
 const LINE_HEIGHT: f32 = 1.2;
 const WHEEL_LINES: f32 = 3.0;
+const DIMMED: f32 = 0.6;
 
 pub struct Appearance {
     pub font: Font,
     pub font_size: f32,
     pub palette: Palette,
+    /// Los mismos colores, para los botones y listas de iced.
+    pub widgets: Theme,
 }
 
 /// Dibuja una terminal y le envía el teclado y el ratón.
@@ -39,6 +42,7 @@ pub struct TerminalView<'a, Message> {
     terminal: &'a Terminal,
     appearance: &'a Appearance,
     active: bool,
+    dimmed: bool,
     on_command: fn(Command) -> Message,
     on_link: fn(String) -> Message,
 }
@@ -56,9 +60,16 @@ impl<'a, Message> TerminalView<'a, Message> {
             terminal,
             appearance,
             active,
+            dimmed: false,
             on_command,
             on_link,
         }
+    }
+
+    /// Atenúa el texto, para distinguir el panel en el que no se escribe.
+    pub fn dimmed(mut self, dimmed: bool) -> Self {
+        self.dimmed = dimmed;
+        self
     }
 }
 
@@ -201,7 +212,7 @@ impl<Message> Widget<Message, Theme, Renderer> for TerminalView<'_, Message> {
     ) {
         let state = tree.state.downcast_ref::<State>();
         let bounds = layout.bounds();
-        let screen = self.terminal.with_term(|term| {
+        let mut screen = self.terminal.with_term(|term| {
             Screen::new(
                 term.renderable_content(),
                 self.appearance,
@@ -209,6 +220,11 @@ impl<Message> Widget<Message, Theme, Renderer> for TerminalView<'_, Message> {
             )
         });
 
+        if self.dimmed {
+            for run in &mut screen.runs {
+                run.style.foreground = run.style.foreground.scale_alpha(DIMMED);
+            }
+        }
         for run in &screen.runs {
             draw_run(renderer, run, bounds, state.cell, self.appearance.font_size);
         }

@@ -27,21 +27,29 @@ sudo apt install ./target/debian/terminal_*.deb
 | Cerrar panel | `Ctrl+Shift+W` | `Cmd+W` |
 | Buscar | `Ctrl+Shift+F`; `Enter` y `Shift+Enter` para moverse | `Cmd+F`; igual |
 | Abrir enlace | `Ctrl` + clic | `Cmd` + clic |
+| Configuración | `Ctrl+,` | `Cmd+,` |
 | Tamaño de letra | `Ctrl +`, `Ctrl -`, `Ctrl 0` | `Cmd +`, `Cmd -`, `Cmd 0` |
 
 Si un programa usa el ratón, `Shift` + arrastrar selecciona texto.
 
 ## Configuración
 
-En `~/.config/terminal/config.toml`. Todo es opcional y se lee al arrancar.
+Con el botón `⚙` o `Ctrl+,` (`Cmd+,` en macOS). Los cambios se ven al momento y se guardan en
+`~/.config/terminal/config.toml`, que también se puede editar a mano: todo es opcional y se lee al
+arrancar.
 
 ```toml
-opacity = 0.85
+theme = "tokyo-night"     # tokyo-night, catppuccin, original o light
+opacity = 0.93
+padding = 12
+cursor = "block"          # block, beam o underline
+system_title_bar = false
 font_family = "DejaVu Sans Mono"
 font_size = 14
 shell = "/usr/bin/fish"
 shell_args = []
 
+# Solo para cambiar colores del tema.
 [colors]
 foreground = "#d8d8d8"
 background = "#16181d"

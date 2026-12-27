@@ -19,6 +19,7 @@ pub enum Command {
     Split(Axis),
     Focus(Direction),
     Search,
+    ToggleSettings,
     Zoom(Zoom),
 }
 
@@ -32,7 +33,7 @@ pub enum Zoom {
 /// Atajos de la aplicación: `Cmd` en macOS y `Ctrl+Shift` en el resto,
 /// donde `Ctrl+letra` ya significa algo para el shell.
 pub fn shortcut(key: &Key, modifiers: Modifiers) -> Option<Shortcut> {
-    if let Some(command) = tab_switch(key, modifiers).or_else(|| zoom(key, modifiers)) {
+    if let Some(command) = tab_switch(key, modifiers).or_else(|| settings_or_zoom(key, modifiers)) {
         return Some(Shortcut::Workspace(command));
     }
     if cfg!(target_os = "macos") {
@@ -53,6 +54,13 @@ fn tab_switch(key: &Key, modifiers: Modifiers) -> Option<Command> {
     } else {
         None
     }
+}
+
+fn settings_or_zoom(key: &Key, modifiers: Modifiers) -> Option<Command> {
+    if modifiers == Modifiers::COMMAND && letter(key)? == ',' {
+        return Some(Command::ToggleSettings);
+    }
+    zoom(key, modifiers)
 }
 
 fn zoom(key: &Key, modifiers: Modifiers) -> Option<Command> {
@@ -169,6 +177,14 @@ mod tests {
         );
         assert_eq!(zoom(&key("-"), both), None);
         assert_eq!(zoom(&key("-"), Modifiers::empty()), None);
+    }
+
+    #[test]
+    fn a_comma_opens_settings_only_with_the_command_key() {
+        let comma = Key::Character(",".into());
+        let settings = Some(Shortcut::Workspace(Command::ToggleSettings));
+        assert_eq!(shortcut(&comma, Modifiers::COMMAND), settings);
+        assert_eq!(shortcut(&comma, Modifiers::empty()), None);
     }
 
     #[test]
