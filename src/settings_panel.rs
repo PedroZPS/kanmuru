@@ -123,6 +123,13 @@ pub fn settings_panel<'a>(
     ]
     .align_y(Center);
 
+    let restore_tabs = row![
+        title("Recordar pestañas").width(Fill),
+        toggler(config.restore_tabs)
+            .on_toggle(|enabled| Message::Change(Setting::RestoreTabs(enabled))),
+    ]
+    .align_y(Center);
+
     let content = column![
         header,
         theme.spacing(6),
@@ -133,6 +140,7 @@ pub fn settings_panel<'a>(
         padding.spacing(6),
         cursor.spacing(6),
         notifications,
+        restore_tabs,
         title_bar,
         title("Más opciones en config.toml"),
     ]

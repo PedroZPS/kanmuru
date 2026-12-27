@@ -77,7 +77,8 @@ fn panes<'a>(app: &'a App, tab: &'a Tab<Session>) -> Element<'a, Message> {
             Message::Command,
             Message::OpenLink,
         )
-        .dimmed(!focused);
+        .dimmed(!focused)
+        .corner_taken(!single);
         let scrollbar = Scrollbar::new(&session.terminal, palette);
         let terminal = container(Element::from(view)).padding(padding);
 

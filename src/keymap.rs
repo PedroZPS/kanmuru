@@ -22,6 +22,9 @@ pub enum Command {
     ClosePane,
     Split(Axis),
     Focus(Direction),
+    /// Lleva a la vista el comando anterior o el siguiente.
+    JumpUp,
+    JumpDown,
     /// Muestra solo el panel actual, o vuelve a mostrarlos todos.
     ToggleMaximizePane,
     Search,
@@ -113,8 +116,12 @@ fn linux(key: &Key, modifiers: Modifiers) -> Option<Shortcut> {
     if modifiers != Modifiers::CTRL | Modifiers::SHIFT {
         return None;
     }
-    if *key == Key::Named(Named::Enter) {
-        return Some(Shortcut::Workspace(Command::ToggleMaximizePane));
+    match key {
+        Key::Named(Named::Enter) => {
+            return Some(Shortcut::Workspace(Command::ToggleMaximizePane));
+        }
+        _ if jump(key).is_some() => return jump(key).map(Shortcut::Workspace),
+        _ => {}
     }
     match letter(key)? {
         'e' => Some(Shortcut::Workspace(Command::Split(Axis::Horizontal))),
@@ -134,9 +141,20 @@ fn macos(key: &Key, modifiers: Modifiers) -> Option<Shortcut> {
         };
     }
     if modifiers == Modifiers::LOGO {
+        if let Some(command) = jump(key) {
+            return Some(Shortcut::Workspace(command));
+        }
         return common(letter(key)?);
     }
     None
+}
+
+fn jump(key: &Key) -> Option<Command> {
+    match key {
+        Key::Named(Named::ArrowUp) => Some(Command::JumpUp),
+        Key::Named(Named::ArrowDown) => Some(Command::JumpDown),
+        _ => None,
+    }
 }
 
 fn common(letter: char) -> Option<Shortcut> {

@@ -1,10 +1,11 @@
+use std::fmt;
 use std::ops::RangeInclusive;
-use std::path::{Path, PathBuf};
-use std::{env, fmt, fs, io};
+use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 use toml_edit::{DocumentMut, value};
 
+use crate::files;
 use crate::palette::{ColorOverrides, Palette};
 use crate::themes::ThemeName;
 
@@ -28,6 +29,8 @@ pub struct Config {
     pub system_title_bar: bool,
     /// Avisar en el escritorio si algo termina con la ventana en segundo plano.
     pub notifications: bool,
+    /// Abrir las pestañas, paneles y carpetas de la última vez.
+    pub restore_tabs: bool,
     pub shell: Option<String>,
     pub shell_args: Vec<String>,
     /// Cambios sobre los colores del tema.
@@ -65,6 +68,7 @@ pub enum Setting {
     Cursor(Cursor),
     SystemTitleBar(bool),
     Notifications(bool),
+    RestoreTabs(bool),
 }
 
 impl Default for Config {
@@ -80,6 +84,7 @@ impl Default for Config {
             cursor: Cursor::default(),
             system_title_bar: false,
             notifications: true,
+            restore_tabs: true,
             shell: None,
             shell_args: Vec::new(),
             colors: ColorOverrides::default(),
@@ -94,7 +99,7 @@ impl Config {
         let Some(path) = path() else {
             return (Self::default(), None);
         };
-        match read(&path).and_then(|text| Self::parse(&text)) {
+        match files::read(&path).and_then(|text| Self::parse(&text)) {
             Ok(config) => (config, None),
             Err(error) => (
                 Self::default(),
@@ -118,6 +123,7 @@ impl Config {
             Setting::Cursor(cursor) => self.cursor = cursor,
             Setting::SystemTitleBar(system) => self.system_title_bar = system,
             Setting::Notifications(enabled) => self.notifications = enabled,
+            Setting::RestoreTabs(enabled) => self.restore_tabs = enabled,
         }
     }
 
@@ -134,8 +140,8 @@ impl Setting {
     /// Guarda el ajuste en el archivo, sin tocar lo demás.
     pub fn save(&self) -> Result<(), String> {
         let path = path().ok_or("no se encuentra la carpeta personal")?;
-        let text = self.write_to(&read(&path)?)?;
-        replace(&path, &text).map_err(|error| format!("{}: {error}", path.display()))
+        let text = self.write_to(&files::read(&path)?)?;
+        files::replace(&path, &text).map_err(|error| format!("{}: {error}", path.display()))
     }
 
     fn write_to(&self, text: &str) -> Result<String, String> {
@@ -152,6 +158,7 @@ impl Setting {
             Self::Cursor(cursor) => ("cursor", value(name_of(cursor)?)),
             Self::SystemTitleBar(system) => ("system_title_bar", value(*system)),
             Self::Notifications(enabled) => ("notifications", value(*enabled)),
+            Self::RestoreTabs(enabled) => ("restore_tabs", value(*enabled)),
         };
 
         match document.get_mut(name).and_then(|item| item.as_value_mut()) {
@@ -203,32 +210,9 @@ fn decimal(value: f32) -> f64 {
     (f64::from(value) * 100.0).round() / 100.0
 }
 
-fn read(path: &Path) -> Result<String, String> {
-    match fs::read_to_string(path) {
-        Ok(text) => Ok(text),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(String::new()),
-        Err(error) => Err(error.to_string()),
-    }
-}
-
-/// Escribe en otro archivo y lo renombra, para no dejar uno a medias.
-fn replace(path: &Path, text: &str) -> io::Result<()> {
-    // Si es un enlace a otra carpeta, como hacen los dotfiles, se respeta.
-    let path = fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
-    if let Some(folder) = path.parent() {
-        fs::create_dir_all(folder)?;
-    }
-    let temporary = path.with_extension("toml.tmp");
-    fs::write(&temporary, text)?;
-    fs::rename(&temporary, &path)
-}
-
 fn path() -> Option<PathBuf> {
-    let base = match env::var_os("XDG_CONFIG_HOME") {
-        Some(base) if !base.is_empty() => PathBuf::from(base),
-        _ => env::home_dir()?.join(".config"),
-    };
-    Some(base.join(env!("CARGO_PKG_NAME")).join("config.toml"))
+    let folder = files::app_folder("XDG_CONFIG_HOME", ".config")?;
+    Some(folder.join("config.toml"))
 }
 
 #[cfg(test)]

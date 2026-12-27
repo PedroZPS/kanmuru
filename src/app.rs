@@ -1,11 +1,11 @@
-use std::path::PathBuf;
-use std::thread;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
+use std::{env, thread};
 
 use alacritty_terminal::index::Direction;
 use iced::futures::channel::oneshot;
 use iced::keyboard::{self, key::Named};
-use iced::widget::pane_grid::{Pane, ResizeEvent};
+use iced::widget::pane_grid::{Axis, Configuration, Pane, ResizeEvent};
 use iced::{Color, Font, Size, Subscription, Task, Theme, mouse, widget, window};
 
 use crate::activity::{Activity, CHECK_DELAY};
@@ -14,10 +14,11 @@ use crate::keymap::{Command, Zoom};
 use crate::links;
 use crate::notifications;
 use crate::settings_panel::monospaced_fonts;
-use crate::tabs::{Closed, Tabs};
+use crate::tabs::{Closed, Tab, Tabs};
 use crate::terminal::{Event, Launch, Terminal, Update};
 use crate::terminal_view::Appearance;
 use crate::view;
+use crate::workspace::{Layout, Memory, SavedTab, Workspace};
 
 pub const OVERLAY_INPUT: &str = "overlay";
 const WINDOW_SIZE: Size = Size::new(900.0, 560.0);
@@ -37,6 +38,8 @@ pub struct App {
     pub window_size: Size,
     pub dragging_tab: bool,
     window_focused: bool,
+    /// Dónde recordar las pestañas, si le toca a esta ventana.
+    memory: Option<Memory>,
     /// Ajuste que se está arrastrando, aún sin guardar.
     preview: Option<Setting>,
     title_bar_pressed: Option<Instant>,
@@ -160,11 +163,17 @@ impl App {
             window_size: WINDOW_SIZE,
             dragging_tab: false,
             window_focused: true,
+            memory: None,
             preview: None,
             title_bar_pressed: None,
             next_id: 0,
         };
-        let task = app.open(None, |app, session| app.tabs = Some(Tabs::new(session)));
+        let restored = app.restore();
+        let task = if app.tabs.is_some() {
+            restored
+        } else {
+            app.open(None, |app, session| app.tabs = Some(Tabs::new(session)))
+        };
         (app, task)
     }
 
@@ -214,7 +223,11 @@ impl App {
         match message {
             Message::Terminal(id, event) => return self.on_terminal(id, event),
             Message::Command(command) => return self.on_command(command),
-            Message::CheckProgram(id) => self.check_program(id),
+            Message::CheckProgram(id) => {
+                self.check_program(id);
+                // Si el sistema la cierra de golpe, ya está guardado.
+                self.remember();
+            }
             Message::PressTab(index) => {
                 self.overlay = None;
                 self.dragging_tab = true;
@@ -398,11 +411,114 @@ impl App {
         let Some(tabs) = &mut self.tabs else {
             return iced::exit();
         };
-        exit_if_last(match target {
+        let closed = match target {
             Target::Pane => tabs.close_focused(),
             Target::Tab(index) => tabs.close_tab(index),
-            Target::Window => Closed::Last,
-        })
+            Target::Window => {
+                self.remember();
+                return iced::exit();
+            }
+        };
+        self.after_closing(closed)
+    }
+
+    /// Cerrar la última pestaña es haber terminado con ella: la próxima vez se
+    /// empieza de cero. Para volver a lo mismo se cierra la ventana.
+    fn after_closing(&mut self, closed: Closed) -> Task<Message> {
+        match closed {
+            Closed::Pane => {
+                self.remember();
+                Task::none()
+            }
+            Closed::Last => {
+                self.save_workspace(Workspace::default());
+                iced::exit()
+            }
+        }
+    }
+
+    /// Abre lo de la última vez, salvo que se haya abierto desde una carpeta
+    /// concreta o que ya lo tenga otra ventana.
+    fn restore(&mut self) -> Task<Message> {
+        if !self.config.restore_tabs || opened_in_a_folder() {
+            return Task::none();
+        }
+        let workspace = Memory::open()
+            .map_err(|error| error.to_string())
+            .and_then(|memory| {
+                self.memory = memory;
+                self.memory
+                    .as_ref()
+                    .map_or_else(|| Ok(Workspace::default()), Memory::load)
+            });
+        match workspace {
+            Ok(workspace) => self.open_workspace(workspace),
+            Err(error) => {
+                self.notice = Some(format!("No se pudieron recuperar las pestañas: {error}"));
+                Task::none()
+            }
+        }
+    }
+
+    fn open_workspace(&mut self, workspace: Workspace) -> Task<Message> {
+        let mut tasks = Vec::new();
+        let tabs = workspace
+            .tabs
+            .into_iter()
+            .filter_map(|tab| {
+                let panes = self.open_layout(tab.layout, &mut tasks)?;
+                Tab::restore(panes, tab.focus, tab.name)
+            })
+            .collect();
+        self.tabs = Tabs::restore(tabs, workspace.active);
+        Task::batch(tasks)
+    }
+
+    /// Si un panel no se puede abrir, su sitio lo ocupa el de al lado.
+    fn open_layout(
+        &mut self,
+        layout: Layout,
+        tasks: &mut Vec<Task<Message>>,
+    ) -> Option<Configuration<Session>> {
+        let (axis, ratio, panes) = match layout {
+            Layout::Pane { directory } => {
+                // La carpeta puede haberse borrado.
+                let directory = directory.filter(|directory| directory.is_dir());
+                let (session, task) = self.start(directory)?;
+                tasks.push(task);
+                return Some(Configuration::Pane(session));
+            }
+            Layout::Columns { ratio, panes } => (Axis::Vertical, ratio, panes),
+            Layout::Rows { ratio, panes } => (Axis::Horizontal, ratio, panes),
+        };
+        let first = self.open_layout(panes.0, tasks);
+        let second = self.open_layout(panes.1, tasks);
+        match (first, second) {
+            (Some(a), Some(b)) => Some(Configuration::Split {
+                axis,
+                ratio,
+                a: Box::new(a),
+                b: Box::new(b),
+            }),
+            (first, second) => first.or(second),
+        }
+    }
+
+    fn remember(&mut self) {
+        if let Some(tabs) = &self.tabs {
+            self.save_workspace(workspace(tabs));
+        }
+    }
+
+    fn save_workspace(&mut self, workspace: Workspace) {
+        if !self.config.restore_tabs {
+            return;
+        }
+        if let Some(memory) = &mut self.memory
+            && let Err(error) = memory.save(workspace)
+        {
+            self.notice = Some(format!("No se pudieron guardar las pestañas: {error}"));
+        }
     }
 
     fn on_terminal(&mut self, id: u64, event: Event) -> Task<Message> {
@@ -430,7 +546,8 @@ impl App {
             Update::Exit => {
                 // Lo que se iba a cerrar puede haber cambiado de sitio.
                 self.overlay = None;
-                return exit_if_last(tabs.close_where(|session| session.id == id));
+                let closed = tabs.close_where(|session| session.id == id);
+                return self.after_closing(closed);
             }
         }
         Task::none()
@@ -518,6 +635,12 @@ impl App {
             }
             Command::NextTab => self.with_tabs(Tabs::select_next),
             Command::PreviousTab => self.with_tabs(Tabs::select_previous),
+            Command::JumpUp | Command::JumpDown => {
+                if let Some(session) = self.focused_mut() {
+                    let above = command == Command::JumpUp;
+                    session.terminal.jump_to_command(above);
+                }
+            }
             Command::Focus(direction) => self.with_tabs(|tabs| tabs.focus_adjacent(direction)),
         }
         Task::none()
@@ -551,6 +674,16 @@ impl App {
         directory: Option<PathBuf>,
         place: impl FnOnce(&mut Self, Session),
     ) -> Task<Message> {
+        match self.start(directory) {
+            Some((session, task)) => {
+                place(self, session);
+                task
+            }
+            None => Task::none(),
+        }
+    }
+
+    fn start(&mut self, directory: Option<PathBuf>) -> Option<(Session, Task<Message>)> {
         let launch = Launch {
             program: self.config.shell.clone(),
             args: self.config.shell_args.clone(),
@@ -561,23 +694,20 @@ impl App {
             Ok((terminal, events)) => {
                 let id = self.next_id;
                 self.next_id += 1;
-                let title = default_title();
-                place(
-                    self,
-                    Session {
-                        id,
-                        terminal,
-                        title,
-                        attention: false,
-                        last_alert: None,
-                        activity: Activity::default(),
-                    },
-                );
-                Task::stream(events).map(move |event| Message::Terminal(id, event))
+                let session = Session {
+                    id,
+                    terminal,
+                    title: default_title(),
+                    attention: false,
+                    last_alert: None,
+                    activity: Activity::default(),
+                };
+                let task = Task::stream(events).map(move |event| Message::Terminal(id, event));
+                Some((session, task))
             }
             Err(error) => {
                 self.notice = Some(format!("No se pudo abrir el shell: {error}"));
-                Task::none()
+                None
             }
         }
     }
@@ -645,11 +775,27 @@ fn check_later(id: u64) -> Task<Message> {
     Task::perform(receiver, move |_| Message::CheckProgram(id))
 }
 
-fn exit_if_last(closed: Closed) -> Task<Message> {
-    match closed {
-        Closed::Pane => Task::none(),
-        Closed::Last => iced::exit(),
+fn workspace(tabs: &Tabs<Session>) -> Workspace {
+    let tab = |tab: &Tab<Session>| SavedTab {
+        name: tab.name().map(str::to_owned),
+        focus: tab.focus_index(),
+        layout: tab.fold(
+            &|session| Layout::Pane {
+                directory: session.and_then(|session| session.terminal.directory()),
+            },
+            &Layout::split,
+        ),
+    };
+    Workspace {
+        active: tabs.active_index(),
+        tabs: tabs.all().iter().map(tab).collect(),
     }
+}
+
+/// Desde el menú se abre en la carpeta personal o, en macOS, en la raíz.
+fn opened_in_a_folder() -> bool {
+    env::current_dir()
+        .is_ok_and(|folder| folder != Path::new("/") && Some(folder) != env::home_dir())
 }
 
 fn with_window(action: impl Fn(window::Id) -> Task<Message> + Send + 'static) -> Task<Message> {

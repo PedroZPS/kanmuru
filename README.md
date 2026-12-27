@@ -29,6 +29,8 @@ sudo apt install ./target/debian/terminal_*.deb
 | Moverse entre paneles | `Alt+Shift+flechas` | `Cmd+Option+flechas` |
 | Ampliar el panel o volver | `Ctrl+Shift+Enter` | `Cmd+Shift+Enter` |
 | Cerrar panel | Su botón `×` o `Ctrl+Shift+W` | Su botón `×` o `Cmd+W` |
+| Comando anterior o siguiente | `Ctrl+Shift+↑/↓` | `Cmd+↑/↓` |
+| Copiar la salida de un comando | Botón «Copiar salida», al pasar el ratón | Igual |
 | Volver al final | Botón `↓`, o empezar a escribir | Igual |
 | Buscar | `Ctrl+Shift+F`; `Enter` y `Shift+Enter` para moverse | `Cmd+F`; igual |
 | Abrir enlace | `Ctrl` + clic | `Cmd` + clic |
@@ -45,14 +47,22 @@ escritorio. En macOS, de momento, solo funciona con la campana.
 
 Para que Claude Code avise, elige `terminal_bell` en `/config`, en el apartado de notificaciones.
 
-## Línea entre comandos
+## Al volver a abrirla
 
-La terminal dibuja una línea donde el prompt deja esta marca, un espacio con un enlace especial. En
-fish, al principio de `fish_prompt`:
+Recupera las pestañas, los paneles y sus carpetas, pero no los programas que hubiera en marcha. En
+macOS, de momento, sin las carpetas. Empieza de cero si:
+
+- se cerró la última pestaña, en vez de la ventana;
+- se abre desde una carpeta concreta, o ya hay otra ventana abierta.
+
+## Comandos separados
+
+Para dibujar una línea entre comandos, saltar de uno a otro y copiar su salida, la terminal busca dos
+marcas del prompt, que son enlaces especiales. En fish, dentro de `fish_prompt`:
 
 ```fish
-test "$TERM_PROGRAM" = terminal; and printf '\e]8;;terminal:command\e\\ \e]8;;\e\\'
-echo
+printf '\e]8;;terminal:command\a \e]8;;\a\n'   # al empezar, en una fila propia
+printf '\e]8;;terminal:input\a❯\e]8;;\a '      # delante de donde se escribe
 ```
 
 ## Configuración
@@ -69,6 +79,7 @@ padding = 12
 cursor = "block"          # block, beam o underline
 system_title_bar = false
 notifications = true
+restore_tabs = true
 font_family = "DejaVu Sans Mono"
 font_size = 14
 font_weight = "medium"    # medium o normal

@@ -1,4 +1,4 @@
-use iced::widget::pane_grid::{self, Axis, Direction, Pane, Split};
+use iced::widget::pane_grid::{self, Axis, Configuration, Direction, Node, Pane, Split};
 
 /// Pestañas abiertas; siempre hay al menos una.
 pub struct Tabs<T> {
@@ -29,6 +29,50 @@ impl<T> Tab<T> {
             focus,
             name: None,
         }
+    }
+
+    /// Una pestaña ya dividida, con el foco en el panel que ocupa ese puesto.
+    pub fn restore(panes: Configuration<T>, focus: usize, name: Option<String>) -> Option<Self> {
+        let panes = pane_grid::State::with_configuration(panes);
+        let order = order(panes.layout());
+        let focus = *order.get(focus).or(order.first())?;
+        Some(Self { panes, focus, name })
+    }
+
+    /// Resume cómo está dividida, de los paneles hacia fuera.
+    pub fn fold<R>(
+        &self,
+        pane: &impl Fn(Option<&T>) -> R,
+        split: &impl Fn(Axis, f32, R, R) -> R,
+    ) -> R {
+        self.fold_node(self.panes.layout(), pane, split)
+    }
+
+    fn fold_node<R>(
+        &self,
+        node: &Node,
+        pane: &impl Fn(Option<&T>) -> R,
+        split: &impl Fn(Axis, f32, R, R) -> R,
+    ) -> R {
+        match node {
+            Node::Pane(id) => pane(self.panes.get(*id)),
+            Node::Split {
+                axis, ratio, a, b, ..
+            } => split(
+                *axis,
+                *ratio,
+                self.fold_node(a, pane, split),
+                self.fold_node(b, pane, split),
+            ),
+        }
+    }
+
+    /// Puesto del panel con el foco, contando desde arriba a la izquierda.
+    pub fn focus_index(&self) -> usize {
+        order(self.panes.layout())
+            .iter()
+            .position(|pane| *pane == self.focus)
+            .unwrap_or(0)
     }
 
     pub fn panes(&self) -> &pane_grid::State<T> {
@@ -81,6 +125,12 @@ impl<T> Tabs<T> {
             tabs: vec![Tab::new(content)],
             active: 0,
         }
+    }
+
+    /// `None` si no hay ninguna pestaña.
+    pub fn restore(tabs: Vec<Tab<T>>, active: usize) -> Option<Self> {
+        let active = active.min(tabs.len().checked_sub(1)?);
+        Some(Self { tabs, active })
     }
 
     pub fn all(&self) -> &[Tab<T>] {
@@ -215,9 +265,55 @@ impl<T> Tabs<T> {
     }
 }
 
+fn order(node: &Node) -> Vec<Pane> {
+    match node {
+        Node::Pane(pane) => vec![*pane],
+        Node::Split { a, b, .. } => [order(a), order(b)].concat(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn describe(tab: &Tab<char>) -> String {
+        tab.fold(
+            &|pane| pane.copied().unwrap_or('?').to_string(),
+            &|axis, ratio, a, b| {
+                let sign = if axis == Axis::Vertical { '|' } else { '/' };
+                format!("({a}{sign}{ratio}{b})")
+            },
+        )
+    }
+
+    #[test]
+    fn a_restored_tab_keeps_its_panes_and_focus() {
+        let split = |axis, ratio, a, b| Configuration::Split {
+            axis,
+            ratio,
+            a: Box::new(a),
+            b: Box::new(b),
+        };
+        let right = split(
+            Axis::Horizontal,
+            0.25,
+            Configuration::Pane('b'),
+            Configuration::Pane('c'),
+        );
+        let panes = split(Axis::Vertical, 0.5, Configuration::Pane('a'), right);
+        let tab = Tab::restore(panes, 2, None).unwrap();
+
+        assert_eq!(describe(&tab), "(a|0.5(b/0.25c))");
+        assert_eq!(tab.focused(), Some(&'c'));
+        assert_eq!(tab.focus_index(), 2);
+    }
+
+    #[test]
+    fn a_wrong_active_tab_falls_back_to_the_last_one() {
+        let tabs = Tabs::restore(vec![Tab::new('a'), Tab::new('b')], 9).unwrap();
+        assert_eq!(focused(&tabs), 'b');
+        assert!(Tabs::<char>::restore(Vec::new(), 0).is_none());
+    }
 
     fn focused(tabs: &Tabs<char>) -> char {
         *tabs.active().focused().unwrap()

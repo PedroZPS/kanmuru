@@ -1,7 +1,10 @@
 mod activity;
 mod app;
 mod backdrop;
+mod commands;
 mod config;
+mod copy_button;
+mod files;
 mod input;
 mod keymap;
 mod links;
@@ -18,6 +21,7 @@ mod themes;
 mod title_bar;
 mod view;
 mod widgets;
+mod workspace;
 
 fn main() -> iced::Result {
     app::run()

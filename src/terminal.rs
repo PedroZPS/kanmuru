@@ -17,6 +17,7 @@ use alacritty_terminal::tty;
 use alacritty_terminal::vte::ansi::{CursorShape, CursorStyle};
 use iced::futures::channel::mpsc::{self, UnboundedReceiver, UnboundedSender};
 
+use crate::commands::{self, CommandBlock};
 use crate::config::Cursor;
 use crate::palette::Palette;
 use crate::{input, links, process};
@@ -164,6 +165,30 @@ impl Terminal {
             }
         };
         links::is_safe(&link).then_some(link)
+    }
+
+    /// Sube al comando anterior al que se ve arriba, o baja al siguiente.
+    pub fn jump_to_command(&self, above: bool) {
+        let target = self.with_term(|term| {
+            let top = Line(-(term.grid().display_offset() as i32));
+            commands::nearest(term, top, above)
+        });
+        match target {
+            Some(line) => self.scroll_to(usize::try_from(-line.0).unwrap_or(0)),
+            None if !above => self.scroll_to(0),
+            None => {}
+        }
+    }
+
+    /// Comando que ocupa una línea. A pantalla completa, como en vim, no hay.
+    pub fn command_at(&self, line: Line) -> Option<CommandBlock> {
+        self.with_term(|term| {
+            (!term.mode().contains(TermMode::ALT_SCREEN)).then(|| commands::block_at(term, line))?
+        })
+    }
+
+    pub fn output_of(&self, block: CommandBlock) -> String {
+        self.with_term(|term| commands::output_text(term, block))
     }
 
     /// Primera y última celda de cada dirección que se ve en la pantalla.
@@ -467,37 +492,6 @@ mod tests {
             terminal.visible_links(),
             [(cell(0, 5), cell(0, 19)), (cell(0, 25), cell(0, 37))]
         );
-    }
-
-    #[test]
-    fn command_marks_follow_the_text_when_the_window_narrows() {
-        let mark = links::COMMAND_MARK;
-        let long = "x".repeat(60);
-        let terminal = terminal(&format!(
-            "{long}\r\n\x1b]8;;{mark}\x1b\\ \x1b]8;;\x1b\\\r\nls"
-        ));
-        // Texto que hay justo debajo de cada marca.
-        let below_marks = || {
-            terminal.with_term(|term| {
-                let first = -(term.history_size() as i32);
-                (first..term.screen_lines() as i32 - 1)
-                    .filter(|line| {
-                        term.grid()[cell(*line, 0)]
-                            .hyperlink()
-                            .is_some_and(|link| link.uri() == mark)
-                    })
-                    .map(|line| term.bounds_to_string(cell(line + 1, 0), cell(line + 1, 1)))
-                    .collect::<Vec<_>>()
-            })
-        };
-        assert_eq!(below_marks(), ["ls"]);
-        terminal.resize(WindowSize {
-            num_cols: 40,
-            num_lines: 24,
-            cell_width: 8,
-            cell_height: 17,
-        });
-        assert_eq!(below_marks(), ["ls"]);
     }
 
     #[test]

@@ -60,4 +60,5 @@ Pendiente de probar a mano: la rueda con un ratón físico.
 - [x] Avisos al terminar un programa largo o al sonar la campana
 - [x] Ampliar un panel
 - [x] Ordenar, renombrar y saltar entre pestañas
-- [ ] Recordar pestañas, paneles y carpetas al abrir
+- [x] Línea entre comandos, saltar entre ellos y copiar su salida
+- [x] Recordar pestañas, paneles y carpetas al abrir

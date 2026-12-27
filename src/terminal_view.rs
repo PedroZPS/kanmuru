@@ -19,6 +19,8 @@ use iced::{
     alignment, font, window,
 };
 
+use crate::commands::{self, CommandBlock};
+use crate::copy_button::CopyButton;
 use crate::input;
 use crate::keymap::{self, Command, Shortcut};
 use crate::links;
@@ -54,6 +56,7 @@ pub struct TerminalView<'a, Message> {
     appearance: &'a Appearance,
     active: bool,
     dimmed: bool,
+    corner_taken: bool,
     on_command: fn(Command) -> Message,
     on_link: fn(String) -> Message,
 }
@@ -72,12 +75,19 @@ impl<'a, Message> TerminalView<'a, Message> {
             appearance,
             active,
             dimmed: false,
+            corner_taken: false,
             on_command,
             on_link,
         }
     }
 
     /// Atenúa el texto, para distinguir el panel en el que no se escribe.
+    /// Si hay algo dibujado sobre la esquina de arriba a la derecha.
+    pub fn corner_taken(mut self, taken: bool) -> Self {
+        self.corner_taken = taken;
+        self
+    }
+
     pub fn dimmed(mut self, dimmed: bool) -> Self {
         self.dimmed = dimmed;
         self
@@ -96,6 +106,9 @@ struct State {
     last_cell: Option<(usize, usize)>,
     /// Dirección bajo el ratón.
     hovered_link: Option<String>,
+    copy_button: Option<CopyButton>,
+    /// Se acaba de copiar la salida de este comando.
+    copied: Option<CommandBlock>,
     pending_scroll: f32,
 }
 
@@ -112,6 +125,8 @@ impl State {
             last_click: None,
             last_cell: None,
             hovered_link: None,
+            copy_button: None,
+            copied: None,
             pending_scroll: 0.0,
         }
     }
@@ -166,6 +181,11 @@ impl<Message> Widget<Message, Theme, Renderer> for TerminalView<'_, Message> {
                 state.hovered_link = link;
                 shell.request_redraw();
             }
+            let button = self.copy_button(state, cursor, layout.bounds());
+            if state.copy_button != button {
+                state.copy_button = button;
+                shell.request_redraw();
+            }
         }
         let handled = match event {
             Event::Window(window::Event::Focused) => {
@@ -186,7 +206,7 @@ impl<Message> Widget<Message, Theme, Renderer> for TerminalView<'_, Message> {
                 };
                 position.is_some_and(|position| {
                     let pointer = Pointer::new(position, layout.bounds(), state.cell);
-                    self.on_mouse(state, event, pointer, clipboard, shell)
+                    self.on_mouse(state, event, pointer, layout.bounds(), clipboard, shell)
                 })
             }
             _ => false,
@@ -210,7 +230,8 @@ impl<Message> Widget<Message, Theme, Renderer> for TerminalView<'_, Message> {
             return mouse::Interaction::None;
         }
         let state = tree.state.downcast_ref::<State>();
-        if state.hovered_link.is_some() {
+        let on_button = state.copy_button.is_some_and(|button| button.hovered);
+        if on_button || state.hovered_link.is_some() {
             mouse::Interaction::Pointer
         } else if self.terminal.mode().intersects(TermMode::MOUSE_MODE) {
             mouse::Interaction::Idle
@@ -276,6 +297,11 @@ impl<Message> Widget<Message, Theme, Renderer> for TerminalView<'_, Message> {
                 }
             });
         }
+        // Con la rueda, el comando bajo el ratón cambia sin que este se mueva.
+        if let Some(button) = self.copy_button(state, cursor, bounds) {
+            let copied = state.copied == Some(button.block);
+            button.draw(renderer, &self.appearance.palette, copied);
+        }
         if let Some(link) = hovered_link {
             draw_link_hint(renderer, &link, bounds, &self.appearance.palette);
         }
@@ -333,6 +359,7 @@ impl<Message> TerminalView<'_, Message> {
         state: &mut State,
         event: &mouse::Event,
         pointer: Pointer,
+        bounds: Rectangle,
         clipboard: &mut dyn Clipboard,
         shell: &mut Shell<'_, Message>,
     ) -> bool {
@@ -352,6 +379,16 @@ impl<Message> TerminalView<'_, Message> {
             && let Some(link) = self.terminal.link_at(self.grid_point(pointer))
         {
             shell.publish((self.on_link)(link));
+            return true;
+        }
+
+        if let mouse::Event::ButtonPressed(mouse::Button::Left) = event
+            && let Some(button) =
+                self.copy_button(state, mouse::Cursor::Available(pointer.position), bounds)
+            && button.hovered
+        {
+            write_clipboard(clipboard, self.terminal.output_of(button.block));
+            state.copied = Some(button.block);
             return true;
         }
 
@@ -444,6 +481,29 @@ impl<Message> TerminalView<'_, Message> {
             .start_selection(kind, self.grid_point(pointer), pointer.side);
     }
 
+    /// Botón para el comando bajo el ratón, si el prompt marca los comandos.
+    fn copy_button(
+        &self,
+        state: &State,
+        cursor: mouse::Cursor,
+        bounds: Rectangle,
+    ) -> Option<CopyButton> {
+        if state.selecting {
+            return None;
+        }
+        let position = cursor.position_over(bounds)?;
+        let point = self.grid_point(Pointer::new(position, bounds, state.cell));
+        let block = self.terminal.command_at(point.line)?;
+        Some(CopyButton::new(
+            block,
+            self.terminal.scrollback().offset,
+            bounds,
+            state.cell.height,
+            self.corner_taken,
+            position,
+        ))
+    }
+
     fn link_under(&self, cursor: mouse::Cursor, bounds: Rectangle, cell: Size) -> Option<String> {
         let pointer = Pointer::new(cursor.position_over(bounds)?, bounds, cell);
         self.terminal.link_at(self.grid_point(pointer))
@@ -463,8 +523,7 @@ impl<Message> TerminalView<'_, Message> {
 
     fn copy_selection(&self, clipboard: &mut dyn Clipboard) {
         if let Some(text) = self.terminal.selected_text() {
-            clipboard.write(ClipboardKind::Primary, text.clone());
-            clipboard.write(ClipboardKind::Standard, text);
+            write_clipboard(clipboard, text);
         }
     }
 
@@ -473,6 +532,11 @@ impl<Message> TerminalView<'_, Message> {
             self.terminal.paste(&text);
         }
     }
+}
+
+fn write_clipboard(clipboard: &mut dyn Clipboard, text: String) {
+    clipboard.write(ClipboardKind::Primary, text.clone());
+    clipboard.write(ClipboardKind::Standard, text);
 }
 
 impl<'a, Message: 'a> From<TerminalView<'a, Message>> for Element<'a, Message> {
@@ -612,11 +676,7 @@ impl Screen {
                 continue;
             }
 
-            if indexed.point.column == 0
-                && cell
-                    .hyperlink()
-                    .is_some_and(|link| link.uri() == links::COMMAND_MARK)
-            {
+            if indexed.point.column == 0 && commands::starts_at(cell) {
                 separators.push(row_of(indexed.point));
             }
 
