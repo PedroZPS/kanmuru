@@ -1,23 +1,29 @@
 use std::path::PathBuf;
+use std::thread;
 use std::time::{Duration, Instant};
 
 use alacritty_terminal::index::Direction;
+use iced::futures::channel::oneshot;
 use iced::keyboard::{self, key::Named};
 use iced::widget::pane_grid::{Pane, ResizeEvent};
-use iced::{Color, Font, Size, Subscription, Task, Theme, widget, window};
+use iced::{Color, Font, Size, Subscription, Task, Theme, mouse, widget, window};
 
+use crate::activity::{Activity, CHECK_DELAY};
 use crate::config::{Config, FONT_SIZES, Setting};
 use crate::keymap::{Command, Zoom};
 use crate::links;
+use crate::notifications;
 use crate::settings_panel::monospaced_fonts;
 use crate::tabs::{Closed, Tabs};
 use crate::terminal::{Event, Launch, Terminal, Update};
 use crate::terminal_view::Appearance;
 use crate::view;
 
-pub const SEARCH_INPUT: &str = "search";
+pub const OVERLAY_INPUT: &str = "overlay";
 const WINDOW_SIZE: Size = Size::new(900.0, 560.0);
 const DOUBLE_CLICK: Duration = Duration::from_millis(400);
+/// Un programa puede hacer sonar la campana sin parar.
+const ALERT_INTERVAL: Duration = Duration::from_secs(5);
 
 pub struct App {
     pub tabs: Option<Tabs<Session>>,
@@ -29,6 +35,8 @@ pub struct App {
     pub config: Config,
     pub maximized: bool,
     pub window_size: Size,
+    pub dragging_tab: bool,
+    window_focused: bool,
     /// Ajuste que se está arrastrando, aún sin guardar.
     preview: Option<Setting>,
     title_bar_pressed: Option<Instant>,
@@ -37,8 +45,16 @@ pub struct App {
 
 /// Barra que se queda con el teclado hasta que se cierra.
 pub enum Overlay {
-    Search { text: String, found: bool },
-    ConfirmClose { target: Target, program: String },
+    Search {
+        text: String,
+        found: bool,
+    },
+    ConfirmClose {
+        target: Target,
+        program: String,
+    },
+    /// Nombre nuevo de la pestaña actual.
+    Rename(String),
 }
 
 /// Lo que se va a cerrar.
@@ -61,13 +77,22 @@ pub struct Session {
     id: u64,
     pub terminal: Terminal,
     pub title: String,
+    /// Ha pasado algo que el usuario aún no ha visto.
+    pub attention: bool,
+    last_alert: Option<Instant>,
+    activity: Activity,
 }
 
 #[derive(Debug, Clone)]
 pub enum Message {
     Terminal(u64, Event),
     Command(Command),
-    SelectTab(usize),
+    CheckProgram(u64),
+    PressTab(usize),
+    DragTabTo(usize),
+    ReleaseTab,
+    StartRename,
+    EditName(String),
     Close(Target),
     ConfirmClose,
     Search(String),
@@ -87,10 +112,12 @@ pub enum Message {
     Window(WindowAction),
     Resized(Size),
     Maximized(bool),
+    Focused(bool),
 }
 
 pub fn run() -> iced::Result {
     let (config, notice) = Config::load();
+    let blur = config.blur;
     let decorations = config.system_title_bar || cfg!(target_os = "macos");
 
     iced::application(
@@ -109,6 +136,7 @@ pub fn run() -> iced::Result {
     .window(window::Settings {
         size: WINDOW_SIZE,
         transparent: true,
+        blur,
         decorations,
         // Lo decide la aplicación, que antes avisa si hay algo en marcha.
         exit_on_close_request: false,
@@ -129,6 +157,8 @@ impl App {
             config,
             maximized: false,
             window_size: WINDOW_SIZE,
+            dragging_tab: false,
+            window_focused: true,
             preview: None,
             title_bar_pressed: None,
             next_id: 0,
@@ -152,24 +182,51 @@ impl App {
             .overlay
             .is_some()
             .then(|| iced::event::listen_with(|event, _, _| overlay_key(&event)));
+        let release = self
+            .dragging_tab
+            .then(|| iced::event::listen_with(|event, _, _| tab_release(&event)));
         Subscription::batch(
             [
+                iced::event::listen_with(|event, _, _| focus_change(&event)),
                 window::close_requests().map(|_| Message::Close(Target::Window)),
                 window::resize_events().map(|(_, size)| Message::Resized(size)),
             ]
             .into_iter()
-            .chain(overlay),
+            .chain(overlay)
+            .chain(release),
         )
     }
 
     fn update(&mut self, message: Message) -> Task<Message> {
+        let task = self.handle(message);
+        if self.window_focused {
+            self.with_tabs(|tabs| {
+                tabs.active_mut()
+                    .iter_mut()
+                    .for_each(|session| session.attention = false);
+            });
+        }
+        task
+    }
+
+    fn handle(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::Terminal(id, event) => return self.on_terminal(id, event),
             Message::Command(command) => return self.on_command(command),
-            Message::SelectTab(index) => {
+            Message::CheckProgram(id) => self.check_program(id),
+            Message::PressTab(index) => {
                 self.overlay = None;
+                self.dragging_tab = true;
                 self.with_tabs(|tabs| tabs.select(index));
             }
+            Message::DragTabTo(index) => self.with_tabs(|tabs| tabs.move_active(index)),
+            Message::ReleaseTab => self.dragging_tab = false,
+            Message::StartRename => {
+                let name = self.tabs.as_ref().and_then(|tabs| tabs.active().name());
+                self.overlay = Some(Overlay::Rename(name.unwrap_or_default().to_owned()));
+                return widget::operation::focus(OVERLAY_INPUT);
+            }
+            Message::EditName(name) => self.overlay = Some(Overlay::Rename(name)),
             Message::FocusPane(pane) => {
                 self.overlay = None;
                 self.with_tabs(|tabs| tabs.focus(pane));
@@ -228,6 +285,7 @@ impl App {
                 return with_window(|window| window::is_maximized(window).map(Message::Maximized));
             }
             Message::Maximized(maximized) => self.maximized = maximized,
+            Message::Focused(focused) => self.window_focused = focused,
         }
         Task::none()
     }
@@ -293,13 +351,19 @@ impl App {
     }
 
     fn accept(&mut self, shift: bool) -> Task<Message> {
-        let message = match self.overlay {
+        let message = match &self.overlay {
+            Some(Overlay::Rename(name)) => {
+                if let Some(tabs) = &mut self.tabs {
+                    tabs.active_mut().rename(name);
+                }
+                Message::CloseOverlay
+            }
             Some(Overlay::ConfirmClose { .. }) => Message::ConfirmClose,
             Some(Overlay::Search { .. }) if shift => Message::SearchNext(Direction::Right),
             Some(Overlay::Search { .. }) => Message::SearchNext(Direction::Left),
             None => return Task::none(),
         };
-        self.update(message)
+        self.handle(message)
     }
 
     /// Cierra, o pregunta antes si se perdería un programa en marcha.
@@ -346,6 +410,15 @@ impl App {
 
         match session.terminal.handle(event, &self.appearance.palette) {
             Update::None => {}
+            Update::Output => {
+                if session.activity.on_output() {
+                    return check_later(id);
+                }
+            }
+            Update::Bell => {
+                let text = format!("{} pide tu atención", session.title);
+                self.alert(id, &text);
+            }
             Update::Title(title) => session.title = title.unwrap_or_else(default_title),
             Update::Copy(text) => return iced::clipboard::write(text),
             Update::Exit => {
@@ -355,6 +428,58 @@ impl App {
             }
         }
         Task::none()
+    }
+
+    fn check_program(&mut self, id: u64) {
+        let ended = self.session_mut(id).and_then(|session| {
+            let program = session.terminal.running_program();
+            session.activity.check(program, Instant::now())
+        });
+        if let Some(program) = ended {
+            self.alert(id, &format!("{program} ha terminado"));
+        }
+    }
+
+    fn session_mut(&mut self, id: u64) -> Option<&mut Session> {
+        self.tabs
+            .as_mut()?
+            .iter_mut()
+            .find(|session| session.id == id)
+    }
+
+    /// Marca la pestaña, si no se está viendo, y avisa en el escritorio si la
+    /// ventana está en segundo plano.
+    fn alert(&mut self, id: u64, text: &str) {
+        let visible = self
+            .tabs
+            .as_ref()
+            .is_some_and(|tabs| tabs.active().iter().any(|session| session.id == id));
+        if self.window_focused && visible {
+            return;
+        }
+        let notify = self.config.notifications && !self.window_focused;
+        let Some(session) = self.session_mut(id) else {
+            return;
+        };
+        session.attention = true;
+        let recent = session
+            .last_alert
+            .is_some_and(|last| last.elapsed() < ALERT_INTERVAL);
+        if !notify || recent {
+            return;
+        }
+        session.last_alert = Some(Instant::now());
+        if let Err(error) = notifications::send(text) {
+            self.notice = Some(format!("No se pudo mostrar un aviso: {error}"));
+        }
+    }
+
+    fn move_tab(&mut self, target: impl FnOnce(usize) -> Option<usize>) {
+        self.with_tabs(|tabs| {
+            if let Some(index) = target(tabs.active_index()) {
+                tabs.move_active(index);
+            }
+        });
     }
 
     fn on_command(&mut self, command: Command) -> Task<Message> {
@@ -370,7 +495,7 @@ impl App {
                     text: String::new(),
                     found: false,
                 });
-                return widget::operation::focus(SEARCH_INPUT);
+                return widget::operation::focus(OVERLAY_INPUT);
             }
             Command::Zoom(zoom) => self.zoom(zoom),
             Command::ToggleSettings => {
@@ -378,6 +503,12 @@ impl App {
                     Some(_) => None,
                     None => Some(monospaced_fonts()),
                 };
+            }
+            Command::GoToTab(index) => self.with_tabs(|tabs| tabs.select(index)),
+            Command::MoveTabLeft => self.move_tab(|index| index.checked_sub(1)),
+            Command::MoveTabRight => self.move_tab(|index| index.checked_add(1)),
+            Command::ToggleMaximizePane => {
+                self.with_tabs(|tabs| tabs.active_mut().toggle_maximize());
             }
             Command::NextTab => self.with_tabs(Tabs::select_next),
             Command::PreviousTab => self.with_tabs(Tabs::select_previous),
@@ -431,6 +562,9 @@ impl App {
                         id,
                         terminal,
                         title,
+                        attention: false,
+                        last_alert: None,
+                        activity: Activity::default(),
                     },
                 );
                 Task::stream(events).map(move |event| Message::Terminal(id, event))
@@ -480,6 +614,29 @@ fn overlay_key(event: &iced::Event) -> Option<Message> {
         keyboard::Key::Named(Named::Enter) => Some(Message::Accept(modifiers.shift())),
         _ => None,
     }
+}
+
+fn tab_release(event: &iced::Event) -> Option<Message> {
+    let released = iced::Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left));
+    (*event == released).then_some(Message::ReleaseTab)
+}
+
+fn focus_change(event: &iced::Event) -> Option<Message> {
+    match event {
+        iced::Event::Window(window::Event::Focused) => Some(Message::Focused(true)),
+        iced::Event::Window(window::Event::Unfocused) => Some(Message::Focused(false)),
+        _ => None,
+    }
+}
+
+/// El hilo duerme aparte para no ocupar los que dibujan la ventana.
+fn check_later(id: u64) -> Task<Message> {
+    let (sender, receiver) = oneshot::channel::<()>();
+    thread::spawn(move || {
+        thread::sleep(CHECK_DELAY);
+        let _ = sender.send(());
+    });
+    Task::perform(receiver, move |_| Message::CheckProgram(id))
 }
 
 fn exit_if_last(closed: Closed) -> Task<Message> {

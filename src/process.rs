@@ -1,8 +1,10 @@
-use std::fs;
 use std::path::PathBuf;
+use std::process::{Command, Stdio};
+use std::{fs, io, thread};
 
-// Todo sale de `/proc`, que solo existe en Linux. En macOS no se obtiene
-// nada: los paneles se abren en la carpeta inicial y se cierran sin avisar.
+// La carpeta y el programa salen de `/proc`, que solo existe en Linux. En macOS no se obtiene
+// nada: los paneles se abren en la carpeta inicial y se cierran sin avisar,
+// y no hay aviso al terminar un programa largo.
 
 pub fn directory(pid: u32) -> Option<PathBuf> {
     fs::read_link(format!("/proc/{pid}/cwd")).ok()
@@ -24,6 +26,18 @@ fn foreground_group(stat: &str) -> Option<u32> {
     // El nombre va entre paréntesis y puede contener espacios y paréntesis.
     let (_, fields) = stat.rsplit_once(')')?;
     fields.split_whitespace().nth(5)?.parse().ok()
+}
+
+/// Ejecuta un programa sin esperar a que termine ni mostrar su salida.
+pub fn spawn_detached(command: &mut Command) -> io::Result<()> {
+    let mut child = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()?;
+    // Sin esperarlo, quedaría como proceso zombi.
+    thread::spawn(move || child.wait());
+    Ok(())
 }
 
 #[cfg(test)]

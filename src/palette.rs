@@ -44,6 +44,21 @@ impl Palette {
         }
     }
 
+    /// Fondo de los paneles y avisos de la aplicación: casi opaco, para que
+    /// se lean aunque la ventana sea muy transparente.
+    pub fn surface(&self) -> Color {
+        const TINT: f32 = 0.08;
+        const OPACITY: f32 = 0.97;
+        let (back, front) = (self.background(), self.foreground());
+        let mix = |back: f32, front: f32| back + (front - back) * TINT;
+        Color {
+            r: mix(back.r, front.r),
+            g: mix(back.g, front.g),
+            b: mix(back.b, front.b),
+            a: OPACITY,
+        }
+    }
+
     /// Tema para los botones, listas y deslizadores de la aplicación.
     pub fn widget_theme(&self) -> Theme {
         Theme::custom(
@@ -154,6 +169,15 @@ fn to_iced(color: Rgb) -> Color {
 mod tests {
     use super::*;
     use crate::themes::ThemeName;
+
+    #[test]
+    fn panels_are_readable_over_a_transparent_window() {
+        for theme in ThemeName::ALL {
+            let palette = theme.palette();
+            assert!(palette.surface().a > 0.9);
+            assert!(palette.surface().relative_contrast(palette.foreground()) > 4.5);
+        }
+    }
 
     #[test]
     fn color_cube_and_grays_match_xterm() {

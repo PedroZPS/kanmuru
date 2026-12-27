@@ -27,6 +27,9 @@ pub use alacritty_terminal::event::Event;
 #[derive(Debug)]
 pub enum Update {
     None,
+    /// La pantalla ha cambiado.
+    Output,
+    Bell,
     Title(Option<String>),
     Copy(String),
     Exit,
@@ -106,7 +109,11 @@ impl Terminal {
 
     pub fn handle(&self, event: Event, palette: &Palette) -> Update {
         match event {
-            Event::Wakeup => self.redraw_pending.store(false, Ordering::Release),
+            Event::Wakeup => {
+                self.redraw_pending.store(false, Ordering::Release);
+                return Update::Output;
+            }
+            Event::Bell => return Update::Bell,
             Event::PtyWrite(text) => self.write(text.into_bytes()),
             Event::ColorRequest(index, reply) => {
                 let color = self.with_term(|term| palette.resolve_index(index, term.colors()));

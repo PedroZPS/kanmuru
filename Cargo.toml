@@ -20,6 +20,7 @@ iced = { version = "0.14", default-features = false, features = ["advanced", "cr
 serde = { version = "1.0.230", features = ["derive"] }
 toml = "1.2.3"
 toml_edit = "0.25.22"
+ttf-parser = "0.25"
 
 [profile.release]
 lto = "thin"
@@ -31,6 +32,7 @@ copyright = "2026, PedroZPS"
 section = "utils"
 extended-description = "Pestañas, paneles divididos, transparencia y copia al seleccionar."
 # winit abre estas librerías al arrancar, así que `$auto` no las detecta.
+recommends = "libnotify-bin"
 depends = "$auto, libx11-6, libx11-xcb1, libxcb1, libxcursor1, libxi6, libxkbcommon0, libxkbcommon-x11-0"
 assets = [
     ["target/release/terminal", "usr/bin/", "755"],

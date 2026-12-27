@@ -1,5 +1,7 @@
-use std::process::{Command, Stdio};
-use std::{io, thread};
+use std::io;
+use std::process::Command;
+
+use crate::process;
 
 /// Direcciones reconocibles en el texto de la pantalla.
 pub const PATTERN: &str = r#"(https?://|mailto:)[^\x00-\x20\x7f"<>`{}|\\^]+"#;
@@ -36,15 +38,7 @@ pub fn open(link: &str) -> io::Result<()> {
     } else {
         "xdg-open"
     };
-    let mut child = Command::new(opener)
-        .arg(link)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()?;
-    // Sin esperarlo, quedaría como proceso zombi.
-    thread::spawn(move || child.wait());
-    Ok(())
+    process::spawn_detached(Command::new(opener).arg(link))
 }
 
 fn unbalanced(text: &str, open: char, close: char) -> bool {

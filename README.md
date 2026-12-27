@@ -21,9 +21,13 @@ sudo apt install ./target/debian/terminal_*.deb
 | Pegar | `Ctrl+Shift+V` o botón central | `Cmd+V` |
 | Pestaña nueva | `Ctrl+Shift+T` | `Cmd+T` |
 | Cambiar de pestaña | `Ctrl+Tab`, `Ctrl+Shift+Tab` | `Ctrl+Tab`, `Ctrl+Shift+Tab` |
+| Ir a una pestaña | `Alt+1` a `Alt+9` | `Cmd+1` a `Cmd+9` |
+| Mover la pestaña | Arrastrarla o `Ctrl+Shift+RePág/AvPág` | Igual |
+| Renombrar la pestaña | Doble clic | Doble clic |
 | Dividir a la derecha | `Ctrl+Shift+D` | `Cmd+D` |
 | Dividir abajo | `Ctrl+Shift+E` | `Cmd+Shift+D` |
 | Moverse entre paneles | `Ctrl+Shift+flechas` | `Cmd+Option+flechas` |
+| Ampliar el panel o volver | `Ctrl+Shift+Enter` | `Cmd+Shift+Enter` |
 | Cerrar panel | `Ctrl+Shift+W` | `Cmd+W` |
 | Buscar | `Ctrl+Shift+F`; `Enter` y `Shift+Enter` para moverse | `Cmd+F`; igual |
 | Abrir enlace | `Ctrl` + clic | `Cmd` + clic |
@@ -31,6 +35,14 @@ sudo apt install ./target/debian/terminal_*.deb
 | Tamaño de letra | `Ctrl +`, `Ctrl -`, `Ctrl 0` | `Cmd +`, `Cmd -`, `Cmd 0` |
 
 Si un programa usa el ratón, `Shift` + arrastrar selecciona texto.
+
+## Avisos
+
+Si un programa de más de 10 segundos termina, o alguno hace sonar la campana, su pestaña se marca con
+`●` cuando no la estás viendo. Si la ventana está en segundo plano, también sale un aviso del
+escritorio. En macOS, de momento, solo funciona con la campana.
+
+Para que Claude Code avise, elige `terminal_bell` en `/config`, en el apartado de notificaciones.
 
 ## Configuración
 
@@ -41,9 +53,11 @@ arrancar.
 ```toml
 theme = "tokyo-night"     # tokyo-night, catppuccin, original o light
 opacity = 0.93
+blur = true               # solo en macOS y en KDE con Wayland; se aplica al arrancar
 padding = 12
 cursor = "block"          # block, beam o underline
 system_title_bar = false
+notifications = true
 font_family = "DejaVu Sans Mono"
 font_size = 14
 shell = "/usr/bin/fish"

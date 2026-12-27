@@ -1,9 +1,11 @@
+mod activity;
 mod app;
 mod config;
 mod input;
 mod keymap;
 mod links;
 mod mouse;
+mod notifications;
 mod palette;
 mod process;
 mod settings_panel;

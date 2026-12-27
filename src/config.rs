@@ -17,12 +17,16 @@ pub const PADDINGS: RangeInclusive<f32> = 0.0..=48.0;
 pub struct Config {
     pub theme: ThemeName,
     pub opacity: f32,
+    /// Difuminar lo que se ve detrás, donde el sistema sabe hacerlo.
+    pub blur: bool,
     pub font_family: Option<String>,
     pub font_size: f32,
     pub padding: f32,
     pub cursor: Cursor,
     /// Usar la barra de título del sistema en vez de la propia.
     pub system_title_bar: bool,
+    /// Avisar en el escritorio si algo termina con la ventana en segundo plano.
+    pub notifications: bool,
     pub shell: Option<String>,
     pub shell_args: Vec<String>,
     /// Cambios sobre los colores del tema.
@@ -48,6 +52,7 @@ pub enum Setting {
     Padding(f32),
     Cursor(Cursor),
     SystemTitleBar(bool),
+    Notifications(bool),
 }
 
 impl Default for Config {
@@ -55,11 +60,13 @@ impl Default for Config {
         Self {
             theme: ThemeName::default(),
             opacity: 0.93,
+            blur: true,
             font_family: None,
             font_size: 14.0,
             padding: 12.0,
             cursor: Cursor::default(),
             system_title_bar: false,
+            notifications: true,
             shell: None,
             shell_args: Vec::new(),
             colors: ColorOverrides::default(),
@@ -96,6 +103,7 @@ impl Config {
             Setting::Padding(padding) => self.padding = padding,
             Setting::Cursor(cursor) => self.cursor = cursor,
             Setting::SystemTitleBar(system) => self.system_title_bar = system,
+            Setting::Notifications(enabled) => self.notifications = enabled,
         }
     }
 
@@ -128,6 +136,7 @@ impl Setting {
             Self::Padding(padding) => ("padding", value(decimal(*padding))),
             Self::Cursor(cursor) => ("cursor", value(name_of(cursor)?)),
             Self::SystemTitleBar(system) => ("system_title_bar", value(*system)),
+            Self::Notifications(enabled) => ("notifications", value(*enabled)),
         };
 
         match document.get_mut(name).and_then(|item| item.as_value_mut()) {
@@ -265,6 +274,7 @@ mod tests {
             Setting::Padding(3.0),
             Setting::Cursor(Cursor::Beam),
             Setting::SystemTitleBar(true),
+            Setting::Notifications(false),
         ];
         let mut expected = Config::default();
         let mut text = "[colors]\n".to_owned();

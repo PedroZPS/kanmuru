@@ -1,14 +1,14 @@
 use iced::advanced::graphics::text::font_system;
 use iced::widget::scrollable::{Direction, Scrollbar};
 use iced::widget::{column, container, pick_list, row, scrollable, slider, text, toggler};
-use iced::{Border, Center, Element, Fill};
+use iced::{Center, Element, Fill};
 
 use crate::app::Message;
 use crate::config::{Config, Cursor, FONT_SIZES, PADDINGS, Setting};
 use crate::keymap::Command;
 use crate::palette::Palette;
 use crate::themes::ThemeName;
-use crate::widgets::{LABEL_SIZE, RADIUS, flat_button};
+use crate::widgets::{LABEL_SIZE, flat_button, surface};
 
 const WIDTH: f32 = 270.0;
 /// Por debajo, la ventana casi desaparece y cuesta volver atrás.
@@ -104,6 +104,13 @@ pub fn settings_panel<'a>(
         .align_y(Center)
     });
 
+    let notifications = row![
+        title("Avisos de escritorio").width(Fill),
+        toggler(config.notifications)
+            .on_toggle(|enabled| Message::Change(Setting::Notifications(enabled))),
+    ]
+    .align_y(Center);
+
     let content = column![
         header,
         theme.spacing(6),
@@ -112,21 +119,18 @@ pub fn settings_panel<'a>(
         font_size,
         padding.spacing(6),
         cursor.spacing(6),
+        notifications,
         title_bar,
         title("Más opciones en config.toml"),
     ]
     .spacing(15)
     .padding(14);
 
-    let background = color.scale_alpha(0.06).into();
+    let surface = surface(palette);
     container(
         container(scrollable(content).direction(thin_scrollbar()))
             .height(Fill)
-            .style(move |_| container::Style {
-                background: Some(background),
-                border: Border::default().rounded(RADIUS),
-                ..Default::default()
-            }),
+            .style(move |_| surface),
     )
     .width(WIDTH)
     .padding(iced::padding::bottom(8).right(8))
@@ -139,18 +143,24 @@ fn thin_scrollbar() -> Direction {
 
 /// Fuentes instaladas en las que todas las letras miden lo mismo.
 pub fn monospaced_fonts() -> Vec<String> {
-    let Ok(mut system) = font_system().write() else {
+    let Ok(mut fonts) = font_system().write() else {
         return Vec::new();
     };
-    let mut families: Vec<String> = system
-        .raw()
-        .db()
+    let fonts = fonts.raw().db();
+    let mut families: Vec<String> = fonts
         .faces()
         .filter(|face| face.monospaced)
+        .filter(|face| fonts.with_face_data(face.id, has_letters) == Some(true))
         .filter_map(|face| face.families.first())
         .map(|(family, _)| family.clone())
         .collect();
     families.sort_unstable();
     families.dedup();
     families
+}
+
+/// Descarta las fuentes de emojis o símbolos, que no sirven para escribir.
+fn has_letters(font: &[u8], index: u32) -> bool {
+    ttf_parser::Face::parse(font, index)
+        .is_ok_and(|face| "aZ0$".chars().all(|c| face.glyph_index(c).is_some()))
 }

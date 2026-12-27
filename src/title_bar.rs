@@ -1,13 +1,14 @@
 use iced::mouse::Interaction;
-use iced::widget::{Row, column, container, mouse_area, row, space};
+use iced::widget::text::Wrapping;
+use iced::widget::{Row, column, container, mouse_area, row, space, text};
 use iced::window::Direction;
 use iced::{Border, Center, Color, Element, Fill, Length};
 
 use crate::app::{App, Message, Session, Target, WindowAction};
 use crate::keymap::Command;
 use crate::palette::Palette;
-use crate::tabs::Tabs;
-use crate::widgets::{RADIUS, flat_button};
+use crate::tabs::{Tab, Tabs};
+use crate::widgets::{LABEL_SIZE, RADIUS, flat_button};
 
 const MAX_TAB_WIDTH: f32 = 200.0;
 const PADDING: f32 = 6.0;
@@ -32,7 +33,7 @@ pub fn title_bar<'a>(app: &'a App, tabs: &'a Tabs<Session>) -> Element<'a, Messa
 
     row![
         system_buttons,
-        tab_list(tabs, palette, app.window_size.width),
+        tab_list(tabs, palette, app.window_size.width, app.dragging_tab),
         flat_button("+", color, Message::Command(Command::NewTab)),
         draggable,
         flat_button(
@@ -53,20 +54,23 @@ fn tab_list<'a>(
     tabs: &'a Tabs<Session>,
     palette: &Palette,
     window_width: f32,
+    dragging: bool,
 ) -> Element<'a, Message> {
     let width = tab_width(window_width, tabs.all().len());
     let entries = tabs.all().iter().enumerate().map(|(index, tab)| {
         let active = index == tabs.active_index();
-        let title = tab.focused().map_or("", |session| &session.title);
         let strength = if active { 1.0 } else { 0.55 };
         let color = palette.foreground().scale_alpha(strength);
+        let attention = tab.iter().any(|session| session.attention);
+        let label_color = if attention { palette.accent() } else { color };
         let background = active.then(|| palette.foreground().scale_alpha(0.1).into());
 
         container(row![
-            flat_button(tab_label(title), color, Message::SelectTab(index)).width(Fill),
+            tab_handle(index, tab_text(tab, attention), label_color, dragging),
             flat_button("×", color, Message::Close(Target::Tab(index))),
         ])
         .width(width)
+        .align_y(Center)
         .clip(true)
         .style(move |_| container::Style {
             background,
@@ -76,6 +80,35 @@ fn tab_list<'a>(
         .into()
     });
     Row::with_children(entries).spacing(SPACING).into()
+}
+
+/// Parte de la pestaña que se pulsa, se arrastra y se renombra.
+fn tab_handle<'a>(
+    index: usize,
+    label: String,
+    color: Color,
+    dragging: bool,
+) -> Element<'a, Message> {
+    let label = text(label)
+        .size(LABEL_SIZE)
+        .color(color)
+        .wrapping(Wrapping::None);
+    let area = mouse_area(container(label).width(Fill).padding([5, 10]).clip(true))
+        .on_press(Message::PressTab(index))
+        .on_double_click(Message::StartRename);
+    if dragging {
+        area.on_enter(Message::DragTabTo(index)).into()
+    } else {
+        area.into()
+    }
+}
+
+fn tab_text(tab: &Tab<Session>, attention: bool) -> String {
+    let title = tab.focused().map_or("", |session| &session.title);
+    let label = tab.name().unwrap_or_else(|| tab_label(title));
+    let dot = if attention { "● " } else { "" };
+    let hidden_panes = if tab.is_maximized() { "⤢ " } else { "" };
+    format!("{dot}{hidden_panes}{label}")
 }
 
 /// Reparte la barra entre las pestañas, dejando sitio a los botones y a un

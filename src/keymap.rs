@@ -15,9 +15,15 @@ pub enum Command {
     NewTab,
     NextTab,
     PreviousTab,
+    /// Va a la pestaña de esa posición, contando desde cero.
+    GoToTab(usize),
+    MoveTabLeft,
+    MoveTabRight,
     ClosePane,
     Split(Axis),
     Focus(Direction),
+    /// Muestra solo el panel actual, o vuelve a mostrarlos todos.
+    ToggleMaximizePane,
     Search,
     ToggleSettings,
     Zoom(Zoom),
@@ -33,7 +39,10 @@ pub enum Zoom {
 /// Atajos de la aplicación: `Cmd` en macOS y `Ctrl+Shift` en el resto,
 /// donde `Ctrl+letra` ya significa algo para el shell.
 pub fn shortcut(key: &Key, modifiers: Modifiers) -> Option<Shortcut> {
-    if let Some(command) = tab_switch(key, modifiers).or_else(|| settings_or_zoom(key, modifiers)) {
+    let command = tab_switch(key, modifiers)
+        .or_else(|| go_to_tab(key, modifiers))
+        .or_else(|| settings_or_zoom(key, modifiers));
+    if let Some(command) = command {
         return Some(Shortcut::Workspace(command));
     }
     if cfg!(target_os = "macos") {
@@ -44,16 +53,31 @@ pub fn shortcut(key: &Key, modifiers: Modifiers) -> Option<Shortcut> {
 }
 
 fn tab_switch(key: &Key, modifiers: Modifiers) -> Option<Command> {
-    if *key != Key::Named(Named::Tab) {
+    let Key::Named(key) = key else {
+        return None;
+    };
+    let with_shift = modifiers == Modifiers::CTRL | Modifiers::SHIFT;
+    match key {
+        Named::Tab if modifiers == Modifiers::CTRL => Some(Command::NextTab),
+        Named::Tab if with_shift => Some(Command::PreviousTab),
+        Named::PageUp if with_shift => Some(Command::MoveTabLeft),
+        Named::PageDown if with_shift => Some(Command::MoveTabRight),
+        _ => None,
+    }
+}
+
+fn go_to_tab(key: &Key, modifiers: Modifiers) -> Option<Command> {
+    let expected = if cfg!(target_os = "macos") {
+        Modifiers::LOGO
+    } else {
+        Modifiers::ALT
+    };
+    if modifiers != expected {
         return None;
     }
-    if modifiers == Modifiers::CTRL {
-        Some(Command::NextTab)
-    } else if modifiers == Modifiers::CTRL | Modifiers::SHIFT {
-        Some(Command::PreviousTab)
-    } else {
-        None
-    }
+    let digit = letter(key)?.to_digit(10)?;
+    let index = usize::try_from(digit).ok()?.checked_sub(1)?;
+    Some(Command::GoToTab(index))
 }
 
 fn settings_or_zoom(key: &Key, modifiers: Modifiers) -> Option<Command> {
@@ -87,6 +111,9 @@ fn linux(key: &Key, modifiers: Modifiers) -> Option<Shortcut> {
     if let Some(direction) = direction(key) {
         return Some(Shortcut::Workspace(Command::Focus(direction)));
     }
+    if *key == Key::Named(Named::Enter) {
+        return Some(Shortcut::Workspace(Command::ToggleMaximizePane));
+    }
     match letter(key)? {
         'e' => Some(Shortcut::Workspace(Command::Split(Axis::Horizontal))),
         letter => common(letter),
@@ -97,8 +124,12 @@ fn macos(key: &Key, modifiers: Modifiers) -> Option<Shortcut> {
     if modifiers == Modifiers::LOGO | Modifiers::ALT {
         return direction(key).map(|direction| Shortcut::Workspace(Command::Focus(direction)));
     }
-    if modifiers == Modifiers::LOGO | Modifiers::SHIFT && letter(key)? == 'd' {
-        return Some(Shortcut::Workspace(Command::Split(Axis::Horizontal)));
+    if modifiers == Modifiers::LOGO | Modifiers::SHIFT {
+        return match key {
+            Key::Named(Named::Enter) => Some(Shortcut::Workspace(Command::ToggleMaximizePane)),
+            _ if letter(key)? == 'd' => Some(Shortcut::Workspace(Command::Split(Axis::Horizontal))),
+            _ => None,
+        };
     }
     if modifiers == Modifiers::LOGO {
         return common(letter(key)?);
@@ -185,6 +216,29 @@ mod tests {
         let settings = Some(Shortcut::Workspace(Command::ToggleSettings));
         assert_eq!(shortcut(&comma, Modifiers::COMMAND), settings);
         assert_eq!(shortcut(&comma, Modifiers::empty()), None);
+    }
+
+    #[test]
+    fn digits_go_to_a_tab_only_with_the_modifier() {
+        let modifier = if cfg!(target_os = "macos") {
+            Modifiers::LOGO
+        } else {
+            Modifiers::ALT
+        };
+        let digit = |text: &str| Key::Character(text.into());
+        assert_eq!(go_to_tab(&digit("1"), modifier), Some(Command::GoToTab(0)));
+        assert_eq!(go_to_tab(&digit("0"), modifier), None);
+        assert_eq!(go_to_tab(&digit("1"), Modifiers::empty()), None);
+    }
+
+    #[test]
+    fn enter_reaches_the_shell_without_the_shortcut() {
+        let enter = Key::Named(Named::Enter);
+        let maximize = Some(Shortcut::Workspace(Command::ToggleMaximizePane));
+        assert_eq!(linux(&enter, CTRL_SHIFT), maximize);
+        assert_eq!(macos(&enter, Modifiers::LOGO | Modifiers::SHIFT), maximize);
+        assert_eq!(shortcut(&enter, Modifiers::empty()), None);
+        assert_eq!(shortcut(&enter, Modifiers::SHIFT), None);
     }
 
     #[test]

@@ -40,7 +40,7 @@ Pendiente de probar a mano: la rueda con un ratón físico.
 - [x] Compilar y pasar los tests en GitHub Actions, en Linux y macOS
 - [ ] `.app` con versión mínima 13.0
 - [ ] Prueba manual en un Mac real, sobre todo la transparencia
-- [ ] Carpeta actual y aviso al cerrar (`process.rs`, ahora solo en Linux)
+- [ ] Carpeta actual, aviso al cerrar y al terminar un programa largo (`process.rs`, ahora solo en Linux)
 
 ### 4. Pulido
 
@@ -54,3 +54,10 @@ Pendiente de probar a mano: la rueda con un ratón físico.
 - [x] Panel de configuración
 - [x] Una sola barra, con opción de volver a la del sistema
 - [ ] Probar en un Mac el hueco para sus botones de ventana
+
+### 6. Comodidad
+
+- [x] Avisos al terminar un programa largo o al sonar la campana
+- [x] Ampliar un panel
+- [x] Ordenar, renombrar y saltar entre pestañas
+- [ ] Recordar pestañas, paneles y carpetas al abrir
