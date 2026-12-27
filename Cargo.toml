@@ -3,8 +3,6 @@ name = "terminal"
 version = "0.1.0"
 edition = "2024"
 
-[dependencies]
-
 [lints.rust]
 unsafe_code = "forbid"
 
@@ -13,3 +11,12 @@ all = { level = "deny", priority = -1 }
 unwrap_used = "deny"
 dbg_macro = "deny"
 todo = "deny"
+
+[dependencies]
+alacritty_terminal = "0.26"
+# Sin `wgpu`: dibujar con la CPU gasta mucha menos memoria y basta para texto.
+iced = { version = "0.14", default-features = false, features = ["advanced", "crisp", "thread-pool", "tiny-skia", "wayland", "x11"] }
+
+[profile.release]
+lto = "thin"
+strip = true

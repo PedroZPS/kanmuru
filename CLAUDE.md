@@ -14,7 +14,8 @@ cargo test
 
 - Nombres del código en inglés; comentarios y documentación en español.
 - Funciones y módulos con una sola responsabilidad. Sin abstracciones para casos que aún no existen.
-- `iced_term` solo se usa desde `src/terminal.rs`: su API es inestable.
+- `terminal.rs` es el shell y su pantalla; `terminal_view.rs`, lo que se ve. La vista no guarda estado del shell.
+- `input.rs` y `mouse.rs` solo traducen eventos a bytes, sin efectos, para poder probarlos.
 - La lógica de pestañas, configuración y atajos no depende de la ventana, para poder probarla.
 - Los errores se devuelven con `Result`. Un fallo de configuración avisa y usa los valores por defecto; no cierra la terminal.
 - Las diferencias entre Linux y macOS se aíslan en una función, no se reparten por el código.

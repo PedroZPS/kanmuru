@@ -1,0 +1,283 @@
+use alacritty_terminal::term::TermMode;
+use iced::keyboard::key::Named;
+use iced::keyboard::{Key, Modifiers};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Shortcut {
+    Copy,
+    Paste,
+}
+
+/// Atajos de la aplicación: `Cmd` en macOS y `Ctrl+Shift` en el resto,
+/// donde `Ctrl+C` ya significa interrumpir.
+pub fn shortcut(key: &Key, modifiers: Modifiers) -> Option<Shortcut> {
+    let expected = if cfg!(target_os = "macos") {
+        Modifiers::LOGO
+    } else {
+        Modifiers::CTRL | Modifiers::SHIFT
+    };
+    if modifiers != expected {
+        return None;
+    }
+
+    let Key::Character(character) = key else {
+        return None;
+    };
+    match character.to_lowercase().as_str() {
+        "c" => Some(Shortcut::Copy),
+        "v" => Some(Shortcut::Paste),
+        _ => None,
+    }
+}
+
+/// Traduce una tecla a los bytes que espera el programa.
+///
+/// `text` es el texto que produce la tecla con la distribución actual,
+/// ya con acentos y `AltGr` aplicados.
+///
+/// Del protocolo de teclado de Kitty solo se cubre el primer nivel, el que
+/// distingue combinaciones como `Shift+Enter`:
+/// <https://sw.kovidgoyal.net/kitty/keyboard-protocol/>
+pub fn encode_key(
+    key: &Key,
+    text: Option<&str>,
+    modifiers: Modifiers,
+    mode: TermMode,
+) -> Option<Vec<u8>> {
+    if modifiers.logo() {
+        return None;
+    }
+    match key {
+        Key::Named(named) => encode_named(*named, modifiers, mode)
+            .or_else(|| text.and_then(|text| encode_text(text, modifiers))),
+        Key::Character(character) if modifiers.control() => {
+            encode_control(character.chars().next()?, modifiers, mode)
+        }
+        Key::Character(character) if is_meta(modifiers) && is_kitty(mode) => {
+            encode_unicode(character.chars().next()?, modifiers)
+        }
+        _ => encode_text(text?, modifiers),
+    }
+}
+
+/// Prepara un texto pegado. Con `bracketed`, el programa sabe que es un pegado
+/// y no ejecuta cada línea.
+pub fn encode_paste(text: &str, bracketed: bool) -> Vec<u8> {
+    let text = text.replace("\r\n", "\n");
+    if bracketed {
+        // Sin ESC, el texto no puede cerrar el pegado y colar órdenes.
+        format!("\x1b[200~{}\x1b[201~", text.replace('\x1b', "")).into_bytes()
+    } else {
+        text.replace('\n', "\r").into_bytes()
+    }
+}
+
+fn encode_named(key: Named, modifiers: Modifiers, mode: TermMode) -> Option<Vec<u8>> {
+    let kitty = is_kitty(mode);
+    let modifier = modifier_code(modifiers);
+    let modified = modifier > 1;
+
+    let letter = |letter: char, application: bool| {
+        if modified {
+            format!("\x1b[1;{modifier}{letter}")
+        } else if application {
+            format!("\x1bO{letter}")
+        } else {
+            format!("\x1b[{letter}")
+        }
+    };
+    let tilde = |number: u8| {
+        if modified {
+            format!("\x1b[{number};{modifier}~")
+        } else {
+            format!("\x1b[{number}~")
+        }
+    };
+    let unicode = |code: u8| format!("\x1b[{code};{modifier}u");
+    let with_alt = |sequence: &str| {
+        if modifiers.alt() {
+            format!("\x1b{sequence}")
+        } else {
+            sequence.to_owned()
+        }
+    };
+    let app_cursor = mode.contains(TermMode::APP_CURSOR);
+
+    let sequence = match key {
+        Named::Enter if kitty && modified => unicode(13),
+        Named::Enter => with_alt("\r"),
+        Named::Tab if modifiers == Modifiers::SHIFT => "\x1b[Z".to_owned(),
+        Named::Tab if kitty && modified => unicode(9),
+        Named::Tab => with_alt("\t"),
+        Named::Backspace if kitty && modified => unicode(127),
+        Named::Backspace if modifiers.control() => with_alt("\x08"),
+        Named::Backspace => with_alt("\x7f"),
+        Named::Escape if kitty && modified => unicode(27),
+        Named::Escape if kitty => "\x1b[27u".to_owned(),
+        Named::Escape => with_alt("\x1b"),
+        Named::Space if modifiers.control() && kitty => unicode(32),
+        Named::Space if modifiers.control() => with_alt("\0"),
+        Named::ArrowUp => letter('A', app_cursor),
+        Named::ArrowDown => letter('B', app_cursor),
+        Named::ArrowRight => letter('C', app_cursor),
+        Named::ArrowLeft => letter('D', app_cursor),
+        Named::End => letter('F', app_cursor),
+        Named::Home => letter('H', app_cursor),
+        Named::Insert => tilde(2),
+        Named::Delete => tilde(3),
+        Named::PageUp => tilde(5),
+        Named::PageDown => tilde(6),
+        Named::F1 => letter('P', true),
+        Named::F2 => letter('Q', true),
+        // En Kitty, `CSI R` ya es la respuesta con la posición del cursor.
+        Named::F3 if kitty => tilde(13),
+        Named::F3 => letter('R', true),
+        Named::F4 => letter('S', true),
+        Named::F5 => tilde(15),
+        Named::F6 => tilde(17),
+        Named::F7 => tilde(18),
+        Named::F8 => tilde(19),
+        Named::F9 => tilde(20),
+        Named::F10 => tilde(21),
+        Named::F11 => tilde(23),
+        Named::F12 => tilde(24),
+        _ => return None,
+    };
+    Some(sequence.into_bytes())
+}
+
+fn encode_control(character: char, modifiers: Modifiers, mode: TermMode) -> Option<Vec<u8>> {
+    let character = character.to_ascii_lowercase();
+    if is_kitty(mode) {
+        return encode_unicode(character, modifiers);
+    }
+
+    let byte = match character {
+        'a'..='z' | '[' | '\\' | ']' | '^' | '_' => character as u8 & 0x1f,
+        '@' | '2' => 0x00,
+        '3' => 0x1b,
+        '4' => 0x1c,
+        '5' => 0x1d,
+        '6' => 0x1e,
+        '7' | '/' | '-' => 0x1f,
+        '8' => 0x7f,
+        _ => return None,
+    };
+    Some(if modifiers.alt() {
+        vec![0x1b, byte]
+    } else {
+        vec![byte]
+    })
+}
+
+fn encode_text(text: &str, modifiers: Modifiers) -> Option<Vec<u8>> {
+    if text.is_empty() {
+        return None;
+    }
+    let prefix = if is_meta(modifiers) { "\x1b" } else { "" };
+    Some(format!("{prefix}{text}").into_bytes())
+}
+
+fn encode_unicode(character: char, modifiers: Modifiers) -> Option<Vec<u8>> {
+    let code = u32::from(character.to_ascii_lowercase());
+    Some(format!("\x1b[{code};{}u", modifier_code(modifiers)).into_bytes())
+}
+
+fn is_kitty(mode: TermMode) -> bool {
+    mode.contains(TermMode::DISAMBIGUATE_ESC_CODES)
+}
+
+/// En macOS, Option escribe símbolos como @ o #: no se trata como Alt.
+fn is_meta(modifiers: Modifiers) -> bool {
+    modifiers.alt() && !cfg!(target_os = "macos")
+}
+
+fn modifier_code(modifiers: Modifiers) -> u8 {
+    1 + u8::from(modifiers.shift())
+        + 2 * u8::from(modifiers.alt())
+        + 4 * u8::from(modifiers.control())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const NONE: Modifiers = Modifiers::empty();
+    const LEGACY: TermMode = TermMode::NONE;
+    const KITTY: TermMode = TermMode::DISAMBIGUATE_ESC_CODES;
+
+    fn named(key: Named, modifiers: Modifiers, mode: TermMode) -> String {
+        let bytes = encode_key(&Key::Named(key), None, modifiers, mode).unwrap();
+        String::from_utf8(bytes).unwrap()
+    }
+
+    fn character(key: &str, text: &str, modifiers: Modifiers, mode: TermMode) -> String {
+        let key = Key::Character(key.into());
+        let bytes = encode_key(&key, Some(text), modifiers, mode).unwrap();
+        String::from_utf8(bytes).unwrap()
+    }
+
+    #[test]
+    fn text_keeps_accents_and_enye() {
+        assert_eq!(character("a", "á", NONE, LEGACY), "á");
+        assert_eq!(character("ñ", "ñ", NONE, KITTY), "ñ");
+    }
+
+    #[test]
+    fn dead_key_followed_by_space_writes_the_accent() {
+        let bytes = encode_key(&Key::Named(Named::Space), Some("´"), NONE, LEGACY);
+        assert_eq!(bytes, Some("´".into()));
+    }
+
+    #[test]
+    fn control_letters_send_control_bytes() {
+        assert_eq!(character("c", "\x03", Modifiers::CTRL, LEGACY), "\x03");
+        assert_eq!(character("u", "\x15", Modifiers::CTRL, LEGACY), "\x15");
+    }
+
+    #[test]
+    #[cfg(not(target_os = "macos"))]
+    fn alt_letter_sends_escape_prefix() {
+        assert_eq!(character("b", "b", Modifiers::ALT, LEGACY), "\x1bb");
+        assert_eq!(character("b", "b", Modifiers::ALT, KITTY), "\x1b[98;3u");
+    }
+
+    #[test]
+    fn arrows_depend_on_mode_and_modifiers() {
+        assert_eq!(named(Named::ArrowUp, NONE, LEGACY), "\x1b[A");
+        assert_eq!(named(Named::ArrowUp, NONE, TermMode::APP_CURSOR), "\x1bOA");
+        assert_eq!(
+            named(Named::ArrowRight, Modifiers::CTRL, TermMode::APP_CURSOR),
+            "\x1b[1;5C"
+        );
+    }
+
+    #[test]
+    fn shift_enter_is_distinguished_only_when_requested() {
+        assert_eq!(named(Named::Enter, Modifiers::SHIFT, LEGACY), "\r");
+        assert_eq!(named(Named::Enter, Modifiers::SHIFT, KITTY), "\x1b[13;2u");
+        assert_eq!(named(Named::Enter, NONE, KITTY), "\r");
+    }
+
+    #[test]
+    fn bracketed_paste_cannot_be_closed_by_its_content() {
+        assert_eq!(
+            encode_paste("a\r\nb\x1b[201~c", true),
+            b"\x1b[200~a\nb[201~c\x1b[201~"
+        );
+    }
+
+    #[test]
+    fn plain_paste_sends_enter_for_each_line() {
+        assert_eq!(encode_paste("a\nb", false), b"a\rb");
+    }
+
+    #[test]
+    #[cfg(not(target_os = "macos"))]
+    fn plain_control_c_is_not_a_shortcut() {
+        let key = Key::Character("c".into());
+        let both = Modifiers::CTRL | Modifiers::SHIFT;
+        assert_eq!(shortcut(&key, Modifiers::CTRL), None);
+        assert_eq!(shortcut(&key, both), Some(Shortcut::Copy));
+    }
+}
