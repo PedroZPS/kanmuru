@@ -1,9 +1,10 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::io;
+use std::ffi::OsString;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::{env, io};
 
 use alacritty_terminal::event::{EventListener, WindowSize};
 use alacritty_terminal::event_loop::{EventLoop, EventLoopSender, Msg};
@@ -412,8 +413,23 @@ fn shell_env() -> HashMap<String, String> {
         ("TERM_PROGRAM", env!("CARGO_PKG_NAME")),
         ("TERM_PROGRAM_VERSION", env!("CARGO_PKG_VERSION")),
     ]
+    .into_iter()
+    .chain(missing_encoding(|name| env::var_os(name)))
     .map(|(name, value)| (name.to_owned(), value.to_owned()))
-    .into()
+    .collect()
+}
+
+/// Al abrir una aplicación desde Finder no hay idioma definido, y el shell
+/// trataría cada tilde como dos caracteres. Solo se fija la codificación, no el
+/// idioma. El nombre lleva `en_US` porque `ssh` lo envía, y un servidor Linux no
+/// entiende el `UTF-8` a secas de macOS.
+fn missing_encoding(
+    variable: impl Fn(&str) -> Option<OsString>,
+) -> Option<(&'static str, &'static str)> {
+    let defined = ["LC_ALL", "LC_CTYPE", "LANG"]
+        .iter()
+        .any(|name| variable(name).is_some_and(|value| !value.is_empty()));
+    (cfg!(target_os = "macos") && !defined).then_some(("LC_CTYPE", "en_US.UTF-8"))
 }
 
 #[derive(Clone)]
@@ -513,6 +529,19 @@ mod tests {
 
         assert_ne!(terminal.search("linea 12"), Results::default());
         assert!(terminal.with_term(|term| term.grid().display_offset()) > 0);
+    }
+
+    #[test]
+    fn the_encoding_is_only_set_when_the_system_does_not() {
+        let with = |name: &'static str, value: &'static str| {
+            missing_encoding(move |asked| (asked == name).then(|| value.into()))
+        };
+        assert_eq!(with("LANG", "es_ES.UTF-8"), None);
+        assert_eq!(with("LC_ALL", "C"), None);
+
+        let encoding = cfg!(target_os = "macos").then_some(("LC_CTYPE", "en_US.UTF-8"));
+        assert_eq!(with("LANG", ""), encoding);
+        assert_eq!(missing_encoding(|_| None), encoding);
     }
 
     #[test]
