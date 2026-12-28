@@ -766,7 +766,7 @@ impl App {
         let launch = Launch {
             program: self.config.shell.clone(),
             args: self.config.shell_args.clone(),
-            directory,
+            directory: directory.or_else(starting_folder),
             cursor: self.config.cursor,
         };
         match Terminal::spawn(launch) {
@@ -890,6 +890,16 @@ fn opened_in_a_folder() -> bool {
         .is_ok_and(|folder| folder != Path::new("/") && Some(folder) != env::home_dir())
 }
 
+/// La carpeta personal, si la que se hereda es la raíz: es la que da macOS al
+/// abrir desde Spotlight o el Dock.
+fn starting_folder() -> Option<PathBuf> {
+    folder_instead_of(&env::current_dir().ok()?, env::home_dir())
+}
+
+fn folder_instead_of(inherited: &Path, home: Option<PathBuf>) -> Option<PathBuf> {
+    home.filter(|_| inherited == Path::new("/"))
+}
+
 fn with_window(action: impl Fn(window::Id) -> Task<Message> + Send + 'static) -> Task<Message> {
     window::latest().and_then(action)
 }
@@ -916,5 +926,17 @@ fn appearance(config: &Config) -> Appearance {
         font_size: config.font_size,
         widgets: palette.widget_theme(),
         palette,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn opening_from_spotlight_starts_at_home() {
+        let home = || Some(PathBuf::from("/Users/ana"));
+        assert_eq!(folder_instead_of(Path::new("/"), home()), home());
+        assert_eq!(folder_instead_of(Path::new("/usr"), home()), None);
     }
 }
