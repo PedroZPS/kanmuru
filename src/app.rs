@@ -11,8 +11,9 @@ use iced::{Color, Font, Size, Subscription, Task, Theme, mouse, widget, window};
 use crate::actions;
 use crate::activity::{Activity, CHECK_DELAY};
 use crate::config::{Config, FONT_SIZES, FontWeight, Setting};
-use crate::keymap::{Command, Zoom};
+use crate::keymap::{self, Command, Zoom};
 use crate::links;
+use crate::menu;
 use crate::notifications;
 use crate::settings_panel::monospaced_fonts;
 use crate::tabs::{Closed, Tab, Tabs};
@@ -128,6 +129,7 @@ pub enum Message {
     Resized(Size),
     Maximized(bool),
     Focused(bool),
+    Opened,
 }
 
 pub fn run() -> iced::Result {
@@ -209,6 +211,8 @@ impl App {
         Subscription::batch(
             [
                 iced::event::listen_with(|event, _, _| focus_change(&event)),
+                window::open_events().map(|_| Message::Opened),
+                iced::event::listen_with(|event, _, _| quit_key(&event)),
                 window::close_requests().map(|_| Message::Close(Target::Window)),
                 window::resize_events().map(|(_, size)| Message::Resized(size)),
             ]
@@ -326,6 +330,8 @@ impl App {
             }
             Message::Maximized(maximized) => self.maximized = maximized,
             Message::Focused(focused) => self.window_focused = focused,
+            // Antes de abrir la ventana, el menú no existe.
+            Message::Opened => menu::remove_quit(),
         }
         Task::none()
     }
@@ -813,6 +819,17 @@ fn focus_change(event: &iced::Event) -> Option<Message> {
     match event {
         iced::Event::Window(window::Event::Focused) => Some(Message::Focused(true)),
         iced::Event::Window(window::Event::Unfocused) => Some(Message::Focused(false)),
+        _ => None,
+    }
+}
+
+fn quit_key(event: &iced::Event) -> Option<Message> {
+    match event {
+        iced::Event::Keyboard(keyboard::Event::KeyPressed { key, modifiers, .. })
+            if keymap::quits(key, *modifiers) =>
+        {
+            Some(Message::Close(Target::Window))
+        }
         _ => None,
     }
 }

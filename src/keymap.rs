@@ -57,6 +57,12 @@ pub fn shortcut(key: &Key, modifiers: Modifiers) -> Option<Shortcut> {
     }
 }
 
+/// `Cmd+Q` cierra la ventana en macOS. Va aparte de los demás atajos porque debe
+/// funcionar también con un cuadro abierto, cuando la terminal no recibe teclas.
+pub fn quits(key: &Key, modifiers: Modifiers) -> bool {
+    cfg!(target_os = "macos") && modifiers == Modifiers::LOGO && letter(key) == Some('q')
+}
+
 fn tab_switch(key: &Key, modifiers: Modifiers) -> Option<Command> {
     let Key::Named(key) = key else {
         return None;
@@ -275,6 +281,15 @@ mod tests {
         assert_eq!(macos(&left, Modifiers::LOGO | Modifiers::ALT), focus);
         assert_eq!(shortcut(&left, CTRL_SHIFT), None);
         assert_eq!(shortcut(&left, Modifiers::SHIFT), None);
+    }
+
+    #[test]
+    fn only_command_q_quits() {
+        let q = Key::Character("q".into());
+        assert_eq!(quits(&q, Modifiers::LOGO), cfg!(target_os = "macos"));
+        assert!(!quits(&q, Modifiers::empty()));
+        assert!(!quits(&q, Modifiers::CTRL));
+        assert!(!quits(&Key::Character("w".into()), Modifiers::LOGO));
     }
 
     #[test]

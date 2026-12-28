@@ -9,6 +9,7 @@ mod files;
 mod input;
 mod keymap;
 mod links;
+mod menu;
 mod mouse;
 mod notifications;
 mod overlays;

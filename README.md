@@ -43,6 +43,7 @@ sudo apt install ./target/debian/terminal_*.deb
 | Dividir abajo | `Ctrl+Shift+E` | `Cmd+Shift+D` |
 | Moverse entre paneles | `Alt+Shift+flechas` | `Cmd+Option+flechas` |
 | Ampliar el panel o volver | `Ctrl+Shift+Enter` | `Cmd+Shift+Enter` |
+| Cerrar la ventana | Botón `×` | `Cmd+Q` o su botón |
 | Cerrar panel | Su botón `×` o `Ctrl+Shift+W` | Su botón `×` o `Cmd+W` |
 | Comando anterior o siguiente | `Ctrl+Shift+↑/↓` | `Cmd+↑/↓` |
 | Copiar la salida de un comando | Botón «Copiar salida», al pasar el ratón | Igual |
