@@ -20,9 +20,10 @@ use iced::futures::channel::mpsc::{self, UnboundedReceiver, UnboundedSender};
 
 use crate::commands::{self, CommandBlock, Finished};
 use crate::config::Cursor;
+use crate::input::{self, Edit};
+use crate::links;
 use crate::palette::Palette;
 use crate::shell::Shell;
-use crate::{input, links};
 
 pub use alacritty_terminal::event::Event;
 
@@ -308,6 +309,13 @@ impl Terminal {
             term.selection = None;
         }
         self.write(bytes);
+    }
+
+    /// Edita la línea que se escribe, si el shell sabe hacerlo.
+    pub fn edit(&self, edit: Edit) {
+        if self.with_term(commands::accepts_edits) && self.running_program().is_none() {
+            self.type_input(input::encode_edit(edit));
+        }
     }
 
     pub fn paste(&self, text: &str) {

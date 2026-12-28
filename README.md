@@ -34,6 +34,10 @@ sudo apt install ./target/debian/terminal_*.deb
 |---|---|---|
 | Copiar | Seleccionar o `Ctrl+Shift+C` | Seleccionar o `Cmd+C` |
 | Pegar | `Ctrl+Shift+V` o botón central | `Cmd+V` |
+| Seleccionar lo que escribes | `Shift+flechas`; por palabras, `Ctrl+Shift+←/→` | `Shift+flechas`; por palabras, `Option+Shift+←/→`; hasta el borde, `Cmd+Shift+←/→` |
+| Seleccionar todo, cortar, deshacer | – | `Cmd+A`, `Cmd+X`, `Cmd+Z` |
+| Ir al principio o al final | `Inicio`, `Fin` | `Cmd+←/→` |
+| Borrar hasta el principio | `Ctrl+U` | `Cmd+Borrar` |
 | Pestaña nueva | `Ctrl+Shift+T` | `Cmd+T` |
 | Cambiar de pestaña | `Ctrl+Tab`, `Ctrl+Shift+Tab` | `Ctrl+Tab`, `Ctrl+Shift+Tab` |
 | Ir a una pestaña | `Alt+1` a `Alt+9` | `Cmd+1` a `Cmd+9` |
@@ -75,7 +79,16 @@ Empieza de cero si:
 ## Comandos separados
 
 Para dibujar una línea entre comandos, saltar de uno a otro y copiar su salida, la terminal busca dos
-marcas del prompt, que son enlaces especiales. En fish, dentro de `fish_prompt`:
+marcas del prompt, que son enlaces especiales.
+
+En zsh, guarda [`assets/prompt.zsh`](assets/prompt.zsh) en `~/.config/terminal/` y añade al final de
+`~/.zshrc`:
+
+```zsh
+[[ $TERM_PROGRAM == terminal ]] && source ~/.config/terminal/prompt.zsh
+```
+
+En fish, dentro de `fish_prompt`:
 
 ```fish
 printf '\e]8;;terminal:command\a \e]8;;\a\n'   # al empezar, en una fila propia
@@ -84,6 +97,21 @@ printf '\e]8;;terminal:input\a❯\e]8;;\a '      # delante de donde se escribe
 
 La primera puede acabar en `?líneas,código,milisegundos`, sobre el comando anterior: las líneas que
 ocupaba, su código de salida y lo que tardó. Con eso se señalan los que fallan o tardan.
+
+## Autocompletado
+
+Lo pone el shell. fish lo trae de serie: elígelo con `shell` en la configuración. Para tener algo parecido
+en zsh, instala `zsh-autosuggestions` y `zsh-syntax-highlighting` (Homebrew, apt, dnf o pacman), guarda
+[`assets/completion.zsh`](assets/completion.zsh) en `~/.config/terminal/` y cárgalo en `~/.zshrc` después del prompt:
+
+```zsh
+[[ $TERM_PROGRAM == terminal ]] && source ~/.config/terminal/completion.zsh
+```
+
+## Editar lo que se escribe
+
+Seleccionar con el teclado también depende del shell. En zsh, carga
+[`assets/editing.zsh`](assets/editing.zsh) igual que los anteriores, entre el prompt y el autocompletado.
 
 ## Configuración
 
@@ -94,7 +122,7 @@ arrancar.
 ```toml
 theme = "dracula"         # dracula, tokyo-night, catppuccin, original o light
 opacity = 0.93
-blur = true               # solo en macOS y en KDE con Wayland; se aplica al arrancar
+blur = 40                 # de 0 a 80 en macOS; en KDE con Wayland, solo si hay o no, al arrancar
 padding = 12
 cursor = "block"          # block, beam o underline
 system_title_bar = false

@@ -1,3 +1,5 @@
+use std::borrow::Cow;
+
 use alacritty_terminal::term::TermMode;
 use iced::keyboard::key::Named;
 use iced::keyboard::{Key, Modifiers};
@@ -44,6 +46,51 @@ pub fn with_num_lock<'a>(key: &'a Key, modified_key: &'a Key) -> &'a Key {
         (Key::Named(_) | Key::Unidentified, Key::Character(_)) => modified_key,
         _ => key,
     }
+}
+
+/// Órdenes sobre la línea que se escribe, que hace el shell.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Edit {
+    SelectAll,
+    Copy,
+    Cut,
+    Undo,
+    Redo,
+}
+
+/// Como `Cmd` y una letra en el protocolo de Kitty. Solo se puede enviar a quien
+/// lo espera: los demás lo escribirían como texto.
+pub fn encode_edit(edit: Edit) -> Vec<u8> {
+    let (letter, modifier) = match edit {
+        Edit::SelectAll => ('a', 9),
+        Edit::Copy => ('c', 9),
+        Edit::Cut => ('x', 9),
+        Edit::Undo => ('z', 9),
+        Edit::Redo => ('z', 10),
+    };
+    format!("\x1b[{};{modifier}u", u32::from(letter)).into_bytes()
+}
+
+/// En macOS, `Cmd` con las flechas va al principio o al final de la línea y con
+/// Borrar la borra. Se envían las teclas que hacen eso en cualquier programa.
+pub fn line_keys(key: &Key, modifiers: Modifiers) -> (Cow<'_, Key>, Modifiers) {
+    let unchanged = (Cow::Borrowed(key), modifiers);
+    let Key::Named(named) = key else {
+        return unchanged;
+    };
+    if !cfg!(target_os = "macos") || modifiers - Modifiers::SHIFT != Modifiers::LOGO {
+        return unchanged;
+    }
+    let shift = modifiers & Modifiers::SHIFT;
+    let control = |letter: &str| (Key::Character(letter.into()), Modifiers::CTRL);
+    let (key, modifiers) = match named {
+        Named::ArrowLeft => (Key::Named(Named::Home), shift),
+        Named::ArrowRight => (Key::Named(Named::End), shift),
+        Named::Backspace => control("u"),
+        Named::Delete => control("k"),
+        _ => return unchanged,
+    };
+    (Cow::Owned(key), modifiers)
 }
 
 /// Prepara un texto pegado. Con `bracketed`, el programa sabe que es un pegado
@@ -247,6 +294,25 @@ mod tests {
             named(Named::ArrowRight, Modifiers::CTRL, TermMode::APP_CURSOR),
             "\x1b[1;5C"
         );
+    }
+
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn command_moves_selects_and_deletes_to_the_edge_of_the_line() {
+        let encode = |named, modifiers| {
+            let key = Key::Named(named);
+            let (key, modifiers) = line_keys(&key, modifiers);
+            let bytes = encode_key(&key, None, modifiers, LEGACY).unwrap();
+            String::from_utf8(bytes).unwrap()
+        };
+        let command = Modifiers::LOGO;
+        assert_eq!(encode(Named::ArrowLeft, command), "\x1b[H");
+        assert_eq!(
+            encode(Named::ArrowRight, command | Modifiers::SHIFT),
+            "\x1b[1;2F"
+        );
+        assert_eq!(encode(Named::Backspace, command), "\x15");
+        assert_eq!(encode(Named::ArrowLeft, Modifiers::SHIFT), "\x1b[1;2D");
     }
 
     #[test]

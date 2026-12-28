@@ -22,7 +22,7 @@ use iced::{
 
 use crate::commands::{self, CommandBlock};
 use crate::copy_button::CopyButton;
-use crate::input;
+use crate::input::{self, Edit};
 use crate::keymap::{self, Command, Shortcut};
 use crate::links;
 use crate::mouse::{self as mouse_report, Action};
@@ -390,7 +390,13 @@ impl<Message> TerminalView<'_, Message> {
 
         let key = input::with_num_lock(key, modified_key);
         match keymap::shortcut(key, modifiers) {
-            Some(Shortcut::Copy) => self.copy_selection(clipboard),
+            Some(Shortcut::Copy) => {
+                // Lo seleccionado con el teclado solo lo conoce el shell.
+                if !self.copy_selection(clipboard) {
+                    self.terminal.edit(Edit::Copy);
+                }
+            }
+            Some(Shortcut::Edit(edit)) => self.terminal.edit(edit),
             Some(Shortcut::Paste) => self.paste(clipboard, ClipboardKind::Standard),
             Some(Shortcut::Workspace(command)) => shell.publish((self.on_command)(command)),
             None => {
@@ -401,7 +407,8 @@ impl<Message> TerminalView<'_, Message> {
                     keyboard::Key::Character(_) => modified_key,
                     _ => key,
                 };
-                match input::encode_key(key, text, modifiers, self.terminal.mode()) {
+                let (key, modifiers) = input::line_keys(key, modifiers);
+                match input::encode_key(&key, text, modifiers, self.terminal.mode()) {
                     Some(bytes) => self.terminal.type_input(bytes),
                     None => return false,
                 }
@@ -649,10 +656,14 @@ impl<Message> TerminalView<'_, Message> {
         })
     }
 
-    fn copy_selection(&self, clipboard: &mut dyn Clipboard) {
-        if let Some(text) = self.terminal.selected_text() {
+    /// Devuelve si había algo seleccionado con el ratón.
+    fn copy_selection(&self, clipboard: &mut dyn Clipboard) -> bool {
+        let text = self.terminal.selected_text();
+        let found = text.is_some();
+        if let Some(text) = text {
             write_clipboard(clipboard, text);
         }
+        found
     }
 
     fn paste(&self, clipboard: &mut dyn Clipboard, kind: ClipboardKind) {

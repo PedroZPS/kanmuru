@@ -2,10 +2,14 @@ use iced::keyboard::key::Named;
 use iced::keyboard::{Key, Modifiers};
 use iced::widget::pane_grid::{Axis, Direction};
 
+use crate::input::Edit;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Shortcut {
     Copy,
     Paste,
+    /// Sobre la línea que se escribe.
+    Edit(Edit),
     Workspace(Command),
 }
 
@@ -148,6 +152,7 @@ fn macos(key: &Key, modifiers: Modifiers) -> Option<Shortcut> {
             _ => match letter(key)? {
                 'd' => Some(Shortcut::Workspace(Command::Split(Axis::Horizontal))),
                 'p' => Some(Shortcut::Workspace(Command::Palette)),
+                'z' => Some(Shortcut::Edit(Edit::Redo)),
                 _ => None,
             },
         };
@@ -156,7 +161,12 @@ fn macos(key: &Key, modifiers: Modifiers) -> Option<Shortcut> {
         if let Some(command) = jump(key) {
             return Some(Shortcut::Workspace(command));
         }
-        return common(letter(key)?);
+        return match letter(key)? {
+            'a' => Some(Shortcut::Edit(Edit::SelectAll)),
+            'x' => Some(Shortcut::Edit(Edit::Cut)),
+            'z' => Some(Shortcut::Edit(Edit::Undo)),
+            letter => common(letter),
+        };
     }
     None
 }

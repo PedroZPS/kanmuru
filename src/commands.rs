@@ -14,7 +14,8 @@ use alacritty_terminal::term::cell::{Cell, Flags};
 /// anterior: las líneas que ocupaba, su código de salida y los milisegundos que
 /// ha tardado. Los dos últimos faltan si no se ejecutó nada.
 const START: &str = "terminal:command";
-/// Fila en la que se escribe el comando.
+/// Fila en la que se escribe el comando. Puede acabar en `?edit`, si el shell
+/// entiende las teclas de `input::encode_edit`.
 const INPUT: &str = "terminal:input";
 
 /// Un comando y lo que ha mostrado.
@@ -102,6 +103,16 @@ pub fn starts_at(cell: &Cell) -> bool {
     mark(cell).is_some_and(|mark| matches!(mark, Mark::Start { .. }))
 }
 
+/// Si se está escribiendo un comando en un shell que entiende las teclas de
+/// edición. No distingue si hay un programa en marcha.
+pub fn accepts_edits<T>(term: &Term<T>) -> bool {
+    let cursor = term.grid().cursor.point.line;
+    let last_mark = (term.topmost_line().0..=cursor.0)
+        .rev()
+        .find_map(|line| mark(first_cell(term, Line(line))));
+    matches!(last_mark, Some(Mark::Input { edits: true }))
+}
+
 /// El comando que ocupa una línea, si ha mostrado algo.
 pub fn block_at<T>(term: &Term<T>, line: Line) -> Option<CommandBlock> {
     let start = (term.topmost_line().0..=line.0)
@@ -119,7 +130,7 @@ pub fn block_at<T>(term: &Term<T>, line: Line) -> Option<CommandBlock> {
 
     let input = lines_after(term, start)
         .take_while(|line| *line <= end)
-        .find(|line| matches!(mark(first_cell(term, *line)), Some(Mark::Input)))?;
+        .find(|line| matches!(mark(first_cell(term, *line)), Some(Mark::Input { .. })))?;
     let first = (0..command_lines).fold(input, |line, _| end_of_paragraph(term, line) + 1);
     let last = (first.0..=end.0)
         .rev()
@@ -158,7 +169,7 @@ pub fn nearest<T>(term: &Term<T>, from: Line, above: bool) -> Option<Line> {
 
 enum Mark {
     Start { previous: Previous },
-    Input,
+    Input { edits: bool },
 }
 
 /// Lo que una marca cuenta del comando anterior.
@@ -185,8 +196,10 @@ impl Previous {
 
 fn mark(cell: &Cell) -> Option<Mark> {
     let link = cell.hyperlink()?;
-    if link.uri() == INPUT {
-        return Some(Mark::Input);
+    if let Some(rest) = link.uri().strip_prefix(INPUT) {
+        return Some(Mark::Input {
+            edits: rest == "?edit",
+        });
     }
     let rest = link.uri().strip_prefix(START)?;
     let previous = Previous::parse(rest.strip_prefix('?').unwrap_or_default());
@@ -267,6 +280,15 @@ mod tests {
     fn a_running_command_already_has_output() {
         let term = term(&format!("{}ls\nuno\n", prompt(1)));
         assert_eq!(output_at(&term, 3).as_deref(), Some("uno"));
+    }
+
+    #[test]
+    fn only_a_prompt_that_says_so_accepts_edits() {
+        let editable = prompt(1).replace(INPUT, "terminal:input?edit");
+        assert!(accepts_edits(&term(&format!("{editable}ls"))));
+        assert!(accepts_edits(&term(&format!("{editable}for a in 1\ndo"))));
+        assert!(!accepts_edits(&term(&format!("{}ls", prompt(1)))));
+        assert!(!accepts_edits(&term("$ ls")));
     }
 
     #[test]
