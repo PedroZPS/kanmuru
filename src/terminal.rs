@@ -124,16 +124,19 @@ impl Terminal {
         Ok((terminal, events))
     }
 
+    /// Vuelve a avisar cuando cambie la pantalla. Hasta que se llama, los
+    /// cambios se guardan sin despertar a la ventana.
+    pub fn listen(&self) {
+        self.redraw_pending.store(false, Ordering::Release);
+    }
+
     pub fn set_cursor(&self, cursor: Cursor) {
         self.term.lock().set_options(options(cursor));
     }
 
     pub fn handle(&self, event: Event, palette: &Palette) -> Update {
         match event {
-            Event::Wakeup => {
-                self.redraw_pending.store(false, Ordering::Release);
-                return Update::Output;
-            }
+            Event::Wakeup => return Update::Output,
             Event::Bell => return Update::Bell,
             Event::PtyWrite(text) => self.write(text.into_bytes()),
             Event::ColorRequest(index, reply) => {
@@ -543,6 +546,25 @@ mod tests {
         let encoding = cfg!(target_os = "macos").then_some(("LC_CTYPE", "en_US.UTF-8"));
         assert_eq!(with("LANG", ""), encoding);
         assert_eq!(missing_encoding(|_| None), encoding);
+    }
+
+    #[test]
+    fn output_wakes_the_window_once_until_it_listens_again() {
+        let (sender, mut events) = mpsc::unbounded();
+        let redraw_pending = Arc::new(AtomicBool::new(false));
+        let listener = Listener {
+            sender,
+            redraw_pending: redraw_pending.clone(),
+        };
+        let mut wake = |times: usize| {
+            (0..times).for_each(|_| listener.send_event(Event::Wakeup));
+            std::iter::from_fn(|| events.try_recv().ok()).count()
+        };
+
+        assert_eq!(wake(3), 1);
+        assert_eq!(wake(3), 0);
+        redraw_pending.store(false, Ordering::Release);
+        assert_eq!(wake(3), 1);
     }
 
     #[test]

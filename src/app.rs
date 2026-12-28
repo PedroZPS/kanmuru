@@ -224,6 +224,9 @@ impl App {
 
     fn update(&mut self, message: Message) -> Task<Message> {
         let task = self.handle(message);
+        // Las pestañas ocultas no se ven: esperan a `check_program`, una vez
+        // por segundo, para no repintar la ventana por cada cosa que escriben.
+        self.with_tabs(|tabs| tabs.active().iter().for_each(|s| s.terminal.listen()));
         if self.window_focused {
             self.with_tabs(|tabs| {
                 tabs.active_mut()
@@ -604,6 +607,7 @@ impl App {
 
     fn check_program(&mut self, id: u64) {
         let ended = self.session_mut(id).and_then(|session| {
+            session.terminal.listen();
             let program = session.terminal.running_program();
             session.activity.check(program, Instant::now())
         });
