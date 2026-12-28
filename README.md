@@ -16,7 +16,7 @@ privado necesita [gh](https://cli.github.com) con la sesión iniciada. Cuando se
 curl -fsSL https://github.com/PedroZPS/terminal/releases/latest/download/install.sh | sh
 ```
 
-En Linux también la añade al menú. En macOS se abre escribiendo `terminal` en otra terminal.
+En Linux también la añade al menú, y necesita glibc 2.35 o posterior (Ubuntu 22.04, Debian 12). En macOS se abre escribiendo `terminal` en otra terminal.
 
 Para publicar una versión: `git tag v0.1.0 && git push origin v0.1.0`.
 

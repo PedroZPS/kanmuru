@@ -78,7 +78,11 @@ Intel y el de Apple Silicon. De momento se instala con `install.sh`; los paquete
 
 ## Falta probar
 
-Lo comprobado hasta ahora en macOS fue en un Mac Intel con 13.7 y teclas simuladas (`tools/macos_keys.m`).
+Lo comprobado hasta ahora fue con teclas simuladas:
+
+- macOS: en un Mac Intel con 13.7 (`tools/macos_keys.m`).
+- Linux: en Docker, con Ubuntu 22.04 y X11 virtual. Tests, `install.sh` con una descarga simulada, tildes
+  con distribución española, paneles, aviso al cerrar y recordar carpetas.
 
 ### En los tres sistemas
 
@@ -87,8 +91,8 @@ Lo comprobado hasta ahora en macOS fue en un Mac Intel con 13.7 y teclas simulad
 
 ### Linux
 
-- [ ] Que las tildes sigan igual que antes de la rama `macos-tildes-y-utf8`, en X11 y en Wayland
-- [ ] La entrada del menú que crea `install.sh`
+- [ ] Tildes en Wayland
+- [ ] Abrirla desde la entrada del menú que crea `install.sh`, en un escritorio real
 
 ### Mac Intel
 
