@@ -11,7 +11,8 @@ use crate::app::{App, Message, OVERLAY_INPUT, Overlay, Session, Target};
 use crate::keymap::Command;
 use crate::palette::Palette;
 use crate::tabs::{Tab, Tabs};
-use crate::widgets::{LABEL_SIZE, RADIUS, flat_button, plain_input, surface, thin_scrollbar};
+use crate::widgets::{LABEL_SIZE, RADIUS, icon_button, plain_input, surface, thin_scrollbar};
+use crate::window_buttons;
 
 pub const SIDE_WIDTH: f32 = 216.0;
 const MAX_WIDTH: f32 = 200.0;
@@ -56,18 +57,20 @@ pub fn top_tabs<'a>(app: &'a App, tabs: &'a Tabs<Session>) -> Element<'a, Messag
 }
 
 /// Pestañas en una columna a la izquierda, con sitio para contar más.
-pub fn side_tabs<'a>(app: &'a App, tabs: &'a Tabs<Session>, top_gap: f32) -> Element<'a, Message> {
+pub fn side_tabs<'a>(app: &'a App, tabs: &'a Tabs<Session>) -> Element<'a, Message> {
     let palette = &app.appearance.palette;
     let color = palette.foreground();
+    let title = container(
+        text("Pestañas")
+            .size(LABEL_SIZE)
+            .color(color.scale_alpha(0.6)),
+    )
+    .padding([5, 10])
+    .width(Fill);
     let header = row![
-        container(
-            text("Pestañas")
-                .size(LABEL_SIZE)
-                .color(color.scale_alpha(0.6))
-        )
-        .padding([5, 10])
-        .width(Fill),
-        flat_button("+", color, Message::Command(Command::NewTab)),
+        space().width(window_buttons::SPACE),
+        mouse_area(title).on_press(Message::GrabTitleBar),
+        icon_button("+", color, Message::Command(Command::NewTab)),
     ]
     .align_y(Center);
     let entries = tabs
@@ -79,7 +82,7 @@ pub fn side_tabs<'a>(app: &'a App, tabs: &'a Tabs<Session>, top_gap: f32) -> Ele
 
     let line = color.scale_alpha(0.12);
     row![
-        column![space().height(top_gap), header, list]
+        column![header, list]
             .spacing(SPACING)
             .padding(6)
             .width(Fill),
@@ -144,7 +147,7 @@ fn entry<'a>(
     .align_y(Center);
     let content = container(content).padding(iced::padding::all(5).left(10));
 
-    let close = flat_button("×", color, Message::Close(Target::Tab(index)));
+    let close = icon_button("×", color, Message::Close(Target::Tab(index)));
     let content: Element<'a, Message> = if active {
         let close = right(close).height(Fill).align_y(Center);
         stack![content, close].into()

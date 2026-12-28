@@ -6,11 +6,14 @@ use iced::widget::{
 use iced::{Border, Center, Element, Fill, Theme};
 
 use crate::app::Message;
-use crate::config::{Config, Cursor, FONT_SIZES, FontWeight, PADDINGS, Setting};
+use crate::blur;
+use crate::config::{
+    BLURS, Config, Cursor, DEFAULT_BLUR, FONT_SIZES, FontWeight, PADDINGS, Setting,
+};
 use crate::keymap::Command;
 use crate::palette::Palette;
 use crate::themes::ThemeName;
-use crate::widgets::{LABEL_SIZE, RADIUS, flat_button, floating, thin_scrollbar};
+use crate::widgets::{LABEL_SIZE, RADIUS, floating, icon_button, thin_scrollbar};
 
 const WIDTH: f32 = 384.0;
 const MARGIN: f32 = 12.0;
@@ -30,7 +33,7 @@ pub fn settings_panel<'a>(
     let color = palette.foreground();
     let header = row![
         text("Configuración").size(15).width(Fill),
-        flat_button("×", color, Message::Command(Command::ToggleSettings)),
+        icon_button("×", color, Message::Command(Command::ToggleSettings)),
     ]
     .align_y(Center);
     let content = column![
@@ -167,9 +170,9 @@ fn text_settings<'a>(
         Message::Change(Setting::FontSize(size))
     };
     let size = row![
-        flat_button("–", color, resize(-1.0)),
+        icon_button("–", color, resize(-1.0)),
         text(config.font_size.to_string()).size(LABEL_SIZE),
-        flat_button("+", color, resize(1.0)),
+        icon_button("+", color, resize(1.0)),
     ]
     .align_y(Center);
 
@@ -241,6 +244,7 @@ fn window_settings<'a>(config: &Config) -> Element<'a, Message> {
             format!("{:.0} %", config.opacity * 100.0),
             opacity
         ),
+        blur_setting(config.blur),
         slide("Margen", format!("{:.0} px", config.padding), padding),
         switch("Pestañas a un lado", config.side_tabs, Setting::SideTabs),
         switch(
@@ -256,6 +260,19 @@ fn window_settings<'a>(config: &Config) -> Element<'a, Message> {
         title_bar,
     ]
     .into()
+}
+
+fn blur_setting<'a>(radius: f32) -> Element<'a, Message> {
+    if !blur::ADJUSTABLE {
+        return switch("Desenfoque (KDE, al reabrir)", radius > 0.0, |enabled| {
+            Setting::Blur(if enabled { DEFAULT_BLUR } else { 0.0 })
+        });
+    }
+    let control = slider(BLURS, radius, |radius| {
+        Message::Preview(Setting::Blur(radius))
+    })
+    .step(1.0_f32);
+    slide("Desenfoque", format!("{radius:.0} px"), control)
 }
 
 /// Fuentes instaladas en las que todas las letras miden lo mismo.

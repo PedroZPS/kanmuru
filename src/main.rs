@@ -2,6 +2,7 @@ mod actions;
 mod activity;
 mod app;
 mod backdrop;
+mod blur;
 mod commands;
 mod config;
 mod copy_button;
@@ -11,6 +12,8 @@ mod keymap;
 mod links;
 mod menu;
 mod mouse;
+#[cfg(target_os = "macos")]
+mod native_window;
 mod notifications;
 mod overlays;
 mod palette;
@@ -26,6 +29,7 @@ mod themes;
 mod title_bar;
 mod view;
 mod widgets;
+mod window_buttons;
 mod workspace;
 
 fn main() -> iced::Result {

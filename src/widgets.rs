@@ -1,7 +1,7 @@
 use iced::widget::scrollable::{Direction, Scrollbar};
 use iced::widget::text::Wrapping;
 use iced::widget::{Button, TextInput, button, center_x, container, row, text, text_input};
-use iced::{Background, Border, Center, Color, Fill, Theme};
+use iced::{Background, Border, Center, Color, Fill, Font, Theme};
 
 use crate::app::Message;
 use crate::palette::Palette;
@@ -9,25 +9,32 @@ use crate::palette::Palette;
 pub const LABEL_SIZE: f32 = 13.0;
 pub const RADIUS: f32 = 6.0;
 
-/// Botón sin fondo, que solo se resalta al pasar el ratón.
-pub fn flat_button<'a>(
-    label: impl text::IntoFragment<'a>,
-    color: Color,
-    message: Message,
-) -> Button<'a, Message> {
-    button(text(label).size(LABEL_SIZE).wrapping(Wrapping::None))
-        .padding([5, 10])
-        .clip(true)
-        .style(move |_: &Theme, status| {
-            let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
-            button::Style {
-                text_color: color,
-                background: hovered.then(|| Background::from(color.scale_alpha(0.12))),
-                border: Border::default().rounded(RADIUS),
-                ..Default::default()
-            }
-        })
-        .on_press(message)
+/// Los símbolos de los botones, para que sean iguales en todos los sistemas. La
+/// genera `tools/icons.py`.
+pub const ICONS: &[u8] = include_bytes!("../assets/icons.ttf");
+const ICON_FONT: Font = Font::with_name("Terminal Icons");
+
+/// Botón sin fondo, que solo se resalta al pasar el ratón. El símbolo tiene que
+/// estar en `ICONS`.
+pub fn icon_button<'a>(icon: &'a str, color: Color, message: Message) -> Button<'a, Message> {
+    button(
+        text(icon)
+            .font(ICON_FONT)
+            .size(LABEL_SIZE)
+            .wrapping(Wrapping::None),
+    )
+    .padding([5, 10])
+    .clip(true)
+    .style(move |_: &Theme, status| {
+        let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
+        button::Style {
+            text_color: color,
+            background: hovered.then(|| Background::from(color.scale_alpha(0.12))),
+            border: Border::default().rounded(RADIUS),
+            ..Default::default()
+        }
+    })
+    .on_press(message)
 }
 
 /// Botón de un cuadro de diálogo, con la tecla que hace lo mismo. Ocupa su
@@ -120,5 +127,24 @@ pub fn surface(palette: &Palette) -> container::Style {
         background: Some(palette.surface().into()),
         border: Border::default().rounded(RADIUS),
         ..Default::default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Uno que falte saldría de otra fuente, con otro tamaño.
+    #[test]
+    fn the_icon_font_has_every_icon() {
+        let font = ttf_parser::Face::parse(ICONS, 0).unwrap();
+        // Sin esto, iced no la encuentra y usa otra sin avisar.
+        let has_name = |id| font.names().into_iter().any(|name| name.name_id == id);
+        assert!(has_name(ttf_parser::name_id::FAMILY));
+        assert!(has_name(ttf_parser::name_id::POST_SCRIPT_NAME));
+        assert_eq!(font.width(), ttf_parser::Width::Normal);
+        for icon in "×+–□⚙↑↓".chars() {
+            assert!(font.glyph_index(icon).is_some(), "falta {icon}");
+        }
     }
 }

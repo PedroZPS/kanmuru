@@ -12,7 +12,7 @@ use crate::app::{App, Message, OVERLAY_INPUT, Overlay};
 use crate::backdrop;
 use crate::palette::Palette;
 use crate::terminal::Results;
-use crate::widgets::{LABEL_SIZE, RADIUS, dialog_button, flat_button, floating, plain_input};
+use crate::widgets::{LABEL_SIZE, RADIUS, dialog_button, floating, icon_button, plain_input};
 
 const MARGIN: f32 = 12.0;
 /// Acciones que se ven a la vez.
@@ -66,9 +66,9 @@ fn search<'a>(
             .id(OVERLAY_INPUT)
             .on_input(Message::Search),
         text(count).size(LABEL_SIZE).color(color.scale_alpha(0.65)),
-        flat_button("↑", color, Message::SearchNext(Direction::Left)),
-        flat_button("↓", color, Message::SearchNext(Direction::Right)),
-        flat_button("×", color, Message::CloseOverlay),
+        icon_button("↑", color, Message::SearchNext(Direction::Left)),
+        icon_button("↓", color, Message::SearchNext(Direction::Right)),
+        icon_button("×", color, Message::CloseOverlay),
     ]
     .spacing(2)
     .align_y(Center);

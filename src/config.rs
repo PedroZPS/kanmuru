@@ -2,7 +2,7 @@ use std::fmt;
 use std::ops::RangeInclusive;
 use std::path::PathBuf;
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use toml_edit::{DocumentMut, value};
 
 use crate::files;
@@ -12,14 +12,17 @@ use crate::themes::ThemeName;
 pub const OPACITIES: RangeInclusive<f32> = 0.0..=1.0;
 pub const FONT_SIZES: RangeInclusive<f32> = 6.0..=72.0;
 pub const PADDINGS: RangeInclusive<f32> = 0.0..=48.0;
+pub const BLURS: RangeInclusive<f32> = 0.0..=80.0;
+pub const DEFAULT_BLUR: f32 = 40.0;
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Config {
     pub theme: ThemeName,
     pub opacity: f32,
-    /// Difuminar lo que se ve detrás, donde el sistema sabe hacerlo.
-    pub blur: bool,
+    /// Cuánto se difumina lo que se ve detrás, donde el sistema sabe hacerlo.
+    #[serde(deserialize_with = "blur")]
+    pub blur: f32,
     pub font_family: Option<String>,
     pub font_size: f32,
     pub font_weight: FontWeight,
@@ -63,6 +66,7 @@ pub enum FontWeight {
 pub enum Setting {
     Theme(ThemeName),
     Opacity(f32),
+    Blur(f32),
     FontFamily(String),
     FontSize(f32),
     FontWeight(FontWeight),
@@ -79,7 +83,7 @@ impl Default for Config {
         Self {
             theme: ThemeName::default(),
             opacity: 0.93,
-            blur: true,
+            blur: DEFAULT_BLUR,
             font_family: None,
             font_size: 14.0,
             font_weight: FontWeight::default(),
@@ -120,6 +124,7 @@ impl Config {
         match setting {
             Setting::Theme(theme) => self.theme = theme,
             Setting::Opacity(opacity) => self.opacity = opacity,
+            Setting::Blur(radius) => self.blur = radius,
             Setting::FontFamily(family) => self.font_family = Some(family),
             Setting::FontSize(size) => self.font_size = size,
             Setting::FontWeight(weight) => self.font_weight = weight,
@@ -135,6 +140,7 @@ impl Config {
     fn parse(text: &str) -> Result<Self, String> {
         let config: Self = toml::from_str(text).map_err(|error| error.to_string())?;
         check("opacity", config.opacity, &OPACITIES)?;
+        check("blur", config.blur, &BLURS)?;
         check("font_size", config.font_size, &FONT_SIZES)?;
         check("padding", config.padding, &PADDINGS)?;
         Ok(config)
@@ -156,6 +162,7 @@ impl Setting {
         let (name, new) = match self {
             Self::Theme(theme) => ("theme", value(name_of(theme)?)),
             Self::Opacity(opacity) => ("opacity", value(decimal(*opacity))),
+            Self::Blur(radius) => ("blur", value(decimal(*radius))),
             Self::FontFamily(family) => ("font_family", value(family)),
             Self::FontSize(size) => ("font_size", value(decimal(*size))),
             Self::FontWeight(weight) => ("font_weight", value(name_of(weight)?)),
@@ -192,6 +199,22 @@ impl fmt::Display for Cursor {
             Self::Underline => "Línea",
         })
     }
+}
+
+/// Antes solo se podía activar o quitar, con `true` o `false`.
+fn blur<'de, D: Deserializer<'de>>(deserializer: D) -> Result<f32, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged, expecting = "blur debe ser un número, true o false")]
+    enum Blur {
+        Enabled(bool),
+        Radius(f32),
+    }
+
+    Ok(match Blur::deserialize(deserializer)? {
+        Blur::Enabled(true) => DEFAULT_BLUR,
+        Blur::Enabled(false) => 0.0,
+        Blur::Radius(radius) => radius,
+    })
 }
 
 fn check(name: &str, value: f32, range: &RangeInclusive<f32>) -> Result<(), String> {
@@ -252,6 +275,16 @@ mod tests {
     }
 
     #[test]
+    fn blur_is_a_radius_or_just_on_or_off() {
+        let blur = |text| Config::parse(text).map(|config| config.blur);
+        assert_eq!(blur("blur = 25"), Ok(25.0));
+        assert_eq!(blur("blur = true"), Ok(DEFAULT_BLUR));
+        assert_eq!(blur("blur = false"), Ok(0.0));
+        assert!(blur("blur = 500").is_err());
+        assert!(blur("blur = 'mucho'").is_err());
+    }
+
+    #[test]
     fn colors_change_only_part_of_the_theme() {
         let config = Config::parse("theme = 'light'\n[colors]\nbackground = '#000000'").unwrap();
         let theme = ThemeName::Light.palette();
@@ -274,6 +307,7 @@ mod tests {
         let settings = [
             Setting::Theme(ThemeName::Catppuccin),
             Setting::Opacity(0.7),
+            Setting::Blur(25.0),
             Setting::FontFamily("Una \"rara\"".to_owned()),
             Setting::FontSize(18.0),
             Setting::FontWeight(FontWeight::Normal),

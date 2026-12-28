@@ -10,6 +10,7 @@ use iced::{Color, Font, Size, Subscription, Task, Theme, mouse, widget, window};
 
 use crate::actions;
 use crate::activity::{Activity, CHECK_DELAY};
+use crate::blur;
 use crate::config::{Config, FONT_SIZES, FontWeight, Setting};
 use crate::keymap::{self, Command, Zoom};
 use crate::links;
@@ -19,7 +20,10 @@ use crate::settings_panel::monospaced_fonts;
 use crate::tabs::{Closed, Tab, Tabs};
 use crate::terminal::{Event, Launch, Results, Terminal, Update};
 use crate::terminal_view::Appearance;
+use crate::title_bar;
 use crate::view;
+use crate::widgets::ICONS;
+use crate::window_buttons;
 use crate::workspace::{Layout, Memory, SavedTab, Workspace};
 
 pub const OVERLAY_INPUT: &str = "overlay";
@@ -36,7 +40,8 @@ pub struct App {
     /// Fuentes que ofrecer en el panel de configuración, si está abierto.
     pub settings: Option<Vec<String>>,
     pub config: Config,
-    pub maximized: bool,
+    /// Maximizada o a pantalla completa: sin borde ni esquinas redondeadas.
+    pub fills_screen: bool,
     pub window_size: Size,
     pub dragging_tab: bool,
     window_focused: bool,
@@ -134,7 +139,7 @@ pub enum Message {
 
 pub fn run() -> iced::Result {
     let (config, notice) = Config::load();
-    let blur = config.blur;
+    let blur = config.blur > 0.0;
     let decorations = config.system_title_bar || cfg!(target_os = "macos");
 
     iced::application(
@@ -143,6 +148,7 @@ pub fn run() -> iced::Result {
         view::app,
     )
     .title(App::title)
+    .font(ICONS)
     .style(|app: &App, _: &Theme| iced::theme::Style {
         // El fondo lo pinta la vista, para poder redondear las esquinas.
         background_color: Color::TRANSPARENT,
@@ -172,7 +178,7 @@ impl App {
             overlay: None,
             settings: None,
             config,
-            maximized: false,
+            fills_screen: false,
             window_size: WINDOW_SIZE,
             dragging_tab: false,
             window_focused: true,
@@ -329,12 +335,22 @@ impl App {
             }
             Message::Resized(size) => {
                 self.window_size = size;
+                window_buttons::center(title_bar::HEIGHT);
                 return with_window(|window| window::is_maximized(window).map(Message::Maximized));
             }
-            Message::Maximized(maximized) => self.maximized = maximized,
-            Message::Focused(focused) => self.window_focused = focused,
+            Message::Maximized(maximized) => {
+                self.fills_screen = maximized || window_buttons::is_full_screen();
+            }
+            Message::Focused(focused) => {
+                self.window_focused = focused;
+                window_buttons::center(title_bar::HEIGHT);
+            }
             // Antes de abrir la ventana, el menú no existe.
-            Message::Opened => menu::remove_quit(),
+            Message::Opened => {
+                menu::remove_quit();
+                blur::set(self.config.blur);
+                window_buttons::center(title_bar::HEIGHT);
+            }
         }
         Task::none()
     }
@@ -354,6 +370,9 @@ impl App {
                 tabs.iter()
                     .for_each(|session| session.terminal.set_cursor(cursor));
             });
+        }
+        if let Setting::Blur(radius) = setting {
+            blur::set(radius);
         }
         self.config.apply(setting);
 
