@@ -58,15 +58,15 @@ Si un programa usa el ratón, `Shift` + arrastrar selecciona texto.
 ## Avisos
 
 Cada pestaña lleva un aro si tiene un programa en marcha. Si uno de más de 10 segundos termina, o
-alguno hace sonar la campana, se marca con `●` cuando no la estás viendo. Si la ventana está en segundo plano, también sale un aviso del
-escritorio. En macOS, de momento, solo funciona con la campana.
+alguno hace sonar la campana, se marca con `●` cuando no la estás viendo. Si la
+ventana está en segundo plano, también sale un aviso del escritorio.
 
 Para que Claude Code avise, elige `terminal_bell` en `/config`, en el apartado de notificaciones.
 
 ## Al volver a abrirla
 
-Recupera las pestañas, los paneles y sus carpetas, pero no los programas que hubiera en marcha. En
-macOS, de momento, sin las carpetas. Empieza de cero si:
+Recupera las pestañas, los paneles y sus carpetas, pero no los programas que hubiera en marcha.
+Empieza de cero si:
 
 - se cerró la última pestaña, en vez de la ventana;
 - se abre desde una carpeta concreta, o ya hay otra ventana abierta.

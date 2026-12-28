@@ -16,6 +16,7 @@ mod palette;
 mod process;
 mod scrollbar;
 mod settings_panel;
+mod shell;
 mod tab_list;
 mod tabs;
 mod terminal;

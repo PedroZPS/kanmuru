@@ -21,7 +21,8 @@ use iced::futures::channel::mpsc::{self, UnboundedReceiver, UnboundedSender};
 use crate::commands::{self, CommandBlock, Finished};
 use crate::config::Cursor;
 use crate::palette::Palette;
-use crate::{input, links, process};
+use crate::shell::Shell;
+use crate::{input, links};
 
 pub use alacritty_terminal::event::Event;
 
@@ -73,7 +74,7 @@ struct Search {
 pub struct Terminal {
     term: Arc<FairMutex<Term<Listener>>>,
     pty: EventLoopSender,
-    shell_pid: u32,
+    shell: Shell,
     link_pattern: RefCell<RegexSearch>,
     search: Option<Search>,
     redraw_pending: Arc<AtomicBool>,
@@ -107,7 +108,7 @@ impl Terminal {
             ..Default::default()
         };
         let pty = tty::new(&options, size, 0)?;
-        let shell_pid = pty.child().id();
+        let shell = Shell::new(&pty)?;
         let event_loop = EventLoop::new(term.clone(), listener, pty, false, false)?;
         let pty = event_loop.channel();
         event_loop.spawn();
@@ -115,7 +116,7 @@ impl Terminal {
         let terminal = Self {
             term,
             pty,
-            shell_pid,
+            shell,
             link_pattern: RefCell::new(pattern(links::PATTERN)?),
             search: None,
             redraw_pending,
@@ -150,12 +151,12 @@ impl Terminal {
 
     /// Carpeta actual del shell, si el sistema deja consultarla.
     pub fn directory(&self) -> Option<PathBuf> {
-        process::directory(self.shell_pid)
+        self.shell.directory()
     }
 
     /// Programa que se perdería al cerrar, si hay alguno en marcha.
     pub fn running_program(&self) -> Option<String> {
-        process::foreground_program(self.shell_pid)
+        self.shell.running_program()
     }
 
     /// Dirección que hay en una celda, tanto si está escrita en el texto

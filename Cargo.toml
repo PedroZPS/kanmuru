@@ -1,6 +1,6 @@
 [package]
 name = "terminal"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 description = "Terminal ligera con pestañas y paneles"
 license = "MIT"
@@ -31,6 +31,10 @@ iced_tiny_skia = { path = "vendor/iced_tiny_skia" }
 [profile.release]
 lto = "thin"
 strip = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+rustix = { version = "1", features = ["termios"] }
+sysinfo = { version = "0.40", default-features = false, features = ["system"] }
 
 [package.metadata.deb]
 maintainer = "PedroZPS <PedroZPS@users.noreply.github.com>"

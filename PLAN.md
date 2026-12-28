@@ -39,9 +39,7 @@ Pendiente de probar a mano: la rueda con un ratón físico.
 
 - [x] Compilar y pasar los tests en GitHub Actions, en Linux y macOS
 - [x] Tildes con teclas muertas y UTF-8 al abrir desde Finder
-- [ ] Carpeta actual, aviso al cerrar y al terminar un programa largo (`process.rs`, ahora solo en Linux).
-      `shell_pid` es ahí el de `/usr/bin/login`, que es de root: hay que partir del grupo en primer
-      plano del PTY (`tcgetpgrp`), no de ese proceso
+- [x] Carpeta actual, aviso al cerrar y al terminar un programa largo (`shell/macos.rs`)
 - [ ] `Cmd+Q` cierra sin pasar por la confirmación: lo gestiona el menú de winit
 - [ ] `.app` con versión mínima 13.0, para abrirla desde el Dock o Spotlight
 
