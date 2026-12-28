@@ -21,13 +21,6 @@ asset_name() {
     esac
 }
 
-# Con el repositorio privado, `curl` no llega y hace falta `gh` con la sesión iniciada.
-download() {
-    curl -fsSL -o "$2/$1" "https://github.com/$REPO/releases/latest/download/$1" 2>/dev/null && return
-    command -v gh >/dev/null || return 1
-    gh release download --repo "$REPO" --pattern "$1" --dir "$2" --clobber
-}
-
 # Copia al lado y cambia el nombre: escribir encima de un programa en marcha
 # falla en Linux y, en macOS, el sistema lo cierra.
 install_binary() {
@@ -50,7 +43,7 @@ main() {
     trap 'rm -rf "$folder"' EXIT
 
     echo "Descargando $asset…"
-    download "$asset" "$folder" || fail "no se pudo descargar. Si el repositorio es privado, hace falta gh (https://cli.github.com) y ejecutar antes: gh auth login"
+    curl -fsSL -o "$folder/$asset" "https://github.com/$REPO/releases/latest/download/$asset" || fail "no se pudo descargar $asset"
     tar -xzf "$folder/$asset" -C "$folder"
     install_binary "$folder/terminal"
     [ "$(uname -s)" = Darwin ] || install_menu_entry "$folder"

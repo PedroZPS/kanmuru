@@ -3,6 +3,8 @@ name = "terminal"
 version = "0.1.0"
 edition = "2024"
 description = "Terminal ligera con pestañas y paneles"
+license = "MIT"
+repository = "https://github.com/PedroZPS/terminal"
 
 [lints.rust]
 unsafe_code = "forbid"

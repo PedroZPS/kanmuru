@@ -6,15 +6,10 @@ Terminal ligera para Linux (x86_64) y macOS 13+ (Intel y Apple Silicon). En macO
 ## Instalar
 
 ```
-gh release download --repo PedroZPS/terminal --pattern install.sh --output - | sh
-```
-
-Deja el programa en `~/.local/bin/terminal`; para actualizarlo, se repite. Mientras el repositorio sea
-privado necesita [gh](https://cli.github.com) con la sesión iniciada. Cuando sea público bastará con:
-
-```
 curl -fsSL https://github.com/PedroZPS/terminal/releases/latest/download/install.sh | sh
 ```
+
+Deja el programa en `~/.local/bin/terminal`; para actualizarlo, se repite.
 
 En Linux también la añade al menú, y necesita glibc 2.35 o posterior (Ubuntu 22.04, Debian 12). En macOS se abre escribiendo `terminal` en otra terminal.
 
@@ -122,3 +117,7 @@ ansi = [
   "#6b7280", "#f0868e", "#b1d696", "#f2d399", "#82c4f8", "#d79be8", "#7accd6", "#ffffff",
 ]
 ```
+
+## Licencia
+
+[MIT](LICENSE). `vendor/iced_tiny_skia` conserva la suya.

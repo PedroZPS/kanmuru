@@ -52,7 +52,7 @@ Intel y el de Apple Silicon. De momento se instala con `install.sh`; los paquete
 
 - [x] `install.sh` y `release.yml`, que publica al subir una etiqueta `v*`
 - [ ] Publicar la primera versión e instalarla en cada sistema
-- [ ] Decidir si el repositorio pasa a ser público: hasta entonces, instalarla exige `gh`
+- [x] Repositorio público, con licencia MIT
 
 ### 4. Pulido
 
