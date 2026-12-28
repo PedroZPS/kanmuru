@@ -38,9 +38,21 @@ Pendiente de probar a mano: la rueda con un ratón físico.
 ### 3. macOS
 
 - [x] Compilar y pasar los tests en GitHub Actions, en Linux y macOS
-- [ ] `.app` con versión mínima 13.0
-- [ ] Prueba manual en un Mac real, sobre todo la transparencia
-- [ ] Carpeta actual, aviso al cerrar y al terminar un programa largo (`process.rs`, ahora solo en Linux)
+- [x] Tildes con teclas muertas y UTF-8 al abrir desde Finder
+- [ ] Carpeta actual, aviso al cerrar y al terminar un programa largo (`process.rs`, ahora solo en Linux).
+      `shell_pid` es ahí el de `/usr/bin/login`, que es de root: hay que partir del grupo en primer
+      plano del PTY (`tcgetpgrp`), no de ese proceso
+- [ ] `Cmd+Q` cierra sin pasar por la confirmación: lo gestiona el menú de winit
+- [ ] `.app` con versión mínima 13.0, para abrirla desde el Dock o Spotlight
+
+### Distribución
+
+Un solo código y un binario por sistema: uno para Linux x86_64 y otro para macOS, que lleva dentro el de
+Intel y el de Apple Silicon. De momento se instala con `install.sh`; los paquetes, más adelante.
+
+- [x] `install.sh` y `release.yml`, que publica al subir una etiqueta `v*`
+- [ ] Publicar la primera versión e instalarla en cada sistema
+- [ ] Decidir si el repositorio pasa a ser público: hasta entonces, instalarla exige `gh`
 
 ### 4. Pulido
 
@@ -63,3 +75,30 @@ Pendiente de probar a mano: la rueda con un ratón físico.
 - [x] Línea entre comandos, saltar entre ellos y copiar su salida
 - [x] Buscador de acciones, estado de las pestañas y de los comandos, pestañas a un lado
 - [x] Recordar pestañas, paneles y carpetas al abrir
+
+## Falta probar
+
+Lo comprobado hasta ahora en macOS fue en un Mac Intel con 13.7 y teclas simuladas (`tools/macos_keys.m`).
+
+### En los tres sistemas
+
+- [ ] `install.sh` con una versión publicada, y actualizar con la terminal abierta
+- [ ] Tildes con un teclado español físico
+
+### Linux
+
+- [ ] Que las tildes sigan igual que antes de la rama `macos-tildes-y-utf8`, en X11 y en Wayland
+- [ ] La entrada del menú que crea `install.sh`
+
+### Mac Intel
+
+- [ ] Transparencia y desenfoque
+- [ ] Ratón y trackpad: seleccionar, copiar, rueda, enlaces, dividir y mover pestañas
+- [ ] Hueco para los botones de ventana con las pestañas arriba
+- [ ] Avisos del escritorio con la campana
+- [ ] Pantalla completa y pantalla Retina
+
+### Apple Silicon
+
+- [ ] Abrirla: hasta ahora solo se ha compilado y ha pasado los tests en GitHub Actions
+- [ ] Todo lo de Mac Intel

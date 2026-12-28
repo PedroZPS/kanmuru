@@ -1,0 +1,59 @@
+name: Publicar
+
+# Una etiqueta como v0.1.0 compila los programas y crea la versión que descarga install.sh.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          # La versión más antigua: el binario exige la glibc de donde se compila, o una posterior.
+          - os: ubuntu-22.04
+            asset: linux-x86_64
+          - os: macos-latest
+            asset: macos
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "13.0"
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install stable --profile minimal
+      - run: mkdir package
+      - if: runner.os == 'Linux'
+        run: |
+          cargo test --locked
+          cargo build --release --locked
+          cp target/release/terminal assets/terminal.desktop assets/icon.svg package/
+      - if: runner.os == 'macOS'
+        run: |
+          rustup target add x86_64-apple-darwin aarch64-apple-darwin
+          cargo test --locked
+          cargo build --release --locked --target x86_64-apple-darwin --target aarch64-apple-darwin
+          lipo -create -output package/terminal target/*-apple-darwin/release/terminal
+      - run: tar -czf "terminal-${{ matrix.asset }}.tar.gz" -C package .
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.asset }}
+          path: terminal-*.tar.gz
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: assets-to-publish
+          merge-multiple: true
+      - run: gh release create "$GITHUB_REF_NAME" install.sh assets-to-publish/* --generate-notes

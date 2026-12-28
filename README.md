@@ -1,12 +1,32 @@
 # Terminal
 
-Terminal ligera para Linux. macOS 13+ está previsto, aún sin probar.
+Terminal ligera para Linux (x86_64) y macOS 13+ (Intel y Apple Silicon). En macOS funciona, con
+[cosas pendientes](PLAN.md#falta-probar).
+
+## Instalar
+
+```
+gh release download --repo PedroZPS/terminal --pattern install.sh --output - | sh
+```
+
+Deja el programa en `~/.local/bin/terminal`; para actualizarlo, se repite. Mientras el repositorio sea
+privado necesita [gh](https://cli.github.com) con la sesión iniciada. Cuando sea público bastará con:
+
+```
+curl -fsSL https://github.com/PedroZPS/terminal/releases/latest/download/install.sh | sh
+```
+
+En Linux también la añade al menú. En macOS se abre escribiendo `terminal` en otra terminal.
+
+Para publicar una versión: `git tag v0.1.0 && git push origin v0.1.0`.
+
+## Compilar
 
 ```
 cargo run --release
 ```
 
-Para instalarla en Linux con entrada en el menú, con [cargo-deb](https://github.com/kornelski/cargo-deb):
+Para hacer un paquete `.deb`, con [cargo-deb](https://github.com/kornelski/cargo-deb):
 
 ```
 cargo deb
