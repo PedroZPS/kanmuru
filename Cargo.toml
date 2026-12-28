@@ -27,6 +27,8 @@ ttf-parser = "0.25"
 # Copia de iced_tiny_skia con un dibujo más rápido: ver su NOTAS.md.
 [patch.crates-io]
 iced_tiny_skia = { path = "vendor/iced_tiny_skia" }
+# Copia de softbuffer con menos gasto de CPU en macOS: ver su NOTAS.md.
+softbuffer = { path = "vendor/softbuffer" }
 
 [profile.release]
 lto = "thin"

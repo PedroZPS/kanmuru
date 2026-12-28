@@ -190,6 +190,11 @@ pub fn present(
         if let Some(last_layers) = last_layers {
             surface.layer_stack.push_front(last_layers.clone());
         }
+        // En macOS la ventana conserva lo último que se le dio. En Wayland hay
+        // que entregar algo para recibir el siguiente fotograma.
+        if cfg!(target_os = "macos") {
+            return Ok(());
+        }
     } else {
         surface.layer_stack.push_front(renderer.layers().to_vec());
         surface.background_color = background_color;

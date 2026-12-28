@@ -94,11 +94,11 @@ Lo comprobado hasta ahora fue con teclas simuladas:
 
 ### Mac Intel
 
-- [ ] Transparencia y desenfoque
+- [ ] Desenfoque, y ver la transparencia sobre otras ventanas
 - [ ] Ratón y trackpad: seleccionar, copiar, rueda, enlaces, dividir y mover pestañas
 - [ ] Hueco para los botones de ventana con las pestañas arriba
 - [ ] Avisos del escritorio con la campana
-- [ ] Pantalla completa y pantalla Retina
+- [ ] Pantalla completa, pantalla Retina y pasar la ventana de una pantalla a otra
 
 ### Apple Silicon
 
