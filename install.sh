@@ -37,6 +37,19 @@ install_menu_entry() {
     cp "$1/icon.svg" "$SHARE/icons/hicolor/scalable/apps/terminal-ligera.svg"
 }
 
+# Para abrirla desde Spotlight, Launchpad o el Dock.
+install_app() {
+    app="$HOME/Applications/Terminal ligera.app"
+    mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+    cp "$1/Info.plist" "$app/Contents/Info.plist"
+    cp "$1/icon.icns" "$app/Contents/Resources/icon.icns"
+    cp "$1/terminal" "$app/Contents/MacOS/.terminal.new"
+    chmod 755 "$app/Contents/MacOS/.terminal.new"
+    mv -f "$app/Contents/MacOS/.terminal.new" "$app/Contents/MacOS/terminal"
+    # Firma local, sin certificado: macOS la pide para recordar los permisos.
+    codesign --force --sign - "$app" 2>/dev/null || fail "no se pudo firmar $app"
+}
+
 main() {
     asset=$(asset_name)
     folder=$(mktemp -d)
@@ -47,7 +60,10 @@ main() {
     curl -fsSL -o "$folder/$asset" "https://github.com/$REPO/releases/latest/download/$asset" || fail "no se pudo descargar $asset"
     tar -xzf "$folder/$asset" -C "$folder"
     install_binary "$folder/terminal"
-    [ "$(uname -s)" = Darwin ] || install_menu_entry "$folder"
+    case "$(uname -s)" in
+        Darwin) install_app "$folder" ;;
+        *) install_menu_entry "$folder" ;;
+    esac
 
     echo "Instalada en $BIN/terminal"
     case ":$PATH:" in

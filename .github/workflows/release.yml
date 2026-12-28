@@ -37,6 +37,8 @@ jobs:
           cargo test --locked
           cargo build --release --locked --target x86_64-apple-darwin --target aarch64-apple-darwin
           lipo -create -output package/terminal target/*-apple-darwin/release/terminal
+          cp assets/Info.plist assets/icon.icns package/
+          plutil -replace CFBundleShortVersionString -string "${GITHUB_REF_NAME#v}" package/Info.plist
       - run: tar -czf "terminal-${{ matrix.asset }}.tar.gz" -C package .
       - uses: actions/upload-artifact@v7
         with:
@@ -71,3 +73,5 @@ jobs:
     steps:
       - run: curl -fsSL "https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/install.sh" | sh
       - run: test -x ~/.local/bin/terminal
+      - if: runner.os == 'macOS'
+        run: codesign --verify "$HOME/Applications/Terminal ligera.app"

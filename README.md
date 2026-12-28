@@ -11,7 +11,8 @@ curl -fsSL https://github.com/PedroZPS/terminal/releases/latest/download/install
 
 Deja el programa en `~/.local/bin/terminal`; para actualizarlo, se repite.
 
-En Linux también la añade al menú, y necesita glibc 2.35 o posterior (Ubuntu 22.04, Debian 12). En macOS se abre escribiendo `terminal` en otra terminal.
+En Linux también la añade al menú, y necesita glibc 2.35 o posterior (Ubuntu 22.04, Debian 12). En macOS
+crea «Terminal ligera» en `~/Applications`, para abrirla desde Spotlight o el Dock.
 
 Para publicar una versión: `git tag v0.1.0 && git push origin v0.1.0`.
 

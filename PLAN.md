@@ -41,7 +41,7 @@ Pendiente de probar a mano: la rueda con un ratón físico.
 - [x] Tildes con teclas muertas y UTF-8 al abrir desde Finder
 - [x] Carpeta actual, aviso al cerrar y al terminar un programa largo (`shell/macos.rs`)
 - [x] `Cmd+Q` pregunta antes de cerrar. Salir desde el icono del Dock todavía no
-- [ ] `.app` con versión mínima 13.0, para abrirla desde el Dock o Spotlight
+- [x] `.app` con versión mínima 13.0, para abrirla desde el Dock o Spotlight
 
 ### Distribución
 
