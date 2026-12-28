@@ -235,7 +235,7 @@ impl Layer {
             |item| {
                 item.as_slice()
                     .iter()
-                    .filter_map(Text::visible_bounds)
+                    .filter_map(visible_text)
                     .map(|bounds| bounds * item.transformation())
                     .collect()
             },
@@ -244,7 +244,7 @@ impl Layer {
                     text_a.as_slice(),
                     text_b.as_slice(),
                     |text| {
-                        text.visible_bounds()
+                        visible_text(text)
                             .into_iter()
                             .map(|bounds| bounds * text_a.transformation())
                             .collect()
@@ -417,4 +417,28 @@ impl<T> Item<T> {
             Item::Cached(cache, _, _) => cache,
         }
     }
+}
+
+/// `Text::visible_bounds` no cuenta con la alineación, y un texto que acaba en
+/// su posición, en vez de empezar en ella, no se repintaba.
+fn visible_text(text: &Text) -> Option<Rectangle> {
+    let Text::Cached {
+        bounds,
+        clip_bounds,
+        align_x,
+        ..
+    } = text
+    else {
+        return text.visible_bounds();
+    };
+    let before = match align_x {
+        core::text::Alignment::Center => bounds.width / 2.0,
+        core::text::Alignment::Right => bounds.width,
+        _ => 0.0,
+    };
+    let bounds = Rectangle {
+        x: bounds.x - before,
+        ..*bounds
+    };
+    bounds.intersection(clip_bounds)
 }
