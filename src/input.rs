@@ -2,6 +2,11 @@ use alacritty_terminal::term::TermMode;
 use iced::keyboard::key::Named;
 use iced::keyboard::{Key, Modifiers};
 
+/// En macOS, las teclas muertas solo se combinan con el método de entrada
+/// activo: <https://docs.rs/winit/0.30/winit/window/struct.Window.html#method.set_ime_allowed>.
+/// En Linux ya llegan combinadas, y activarlo cambiaría cómo se componen en X11.
+pub const NEEDS_INPUT_METHOD: bool = cfg!(target_os = "macos");
+
 /// Traduce una tecla a los bytes que espera el programa.
 ///
 /// `text` es el texto que produce la tecla con la distribución actual,

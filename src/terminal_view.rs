@@ -6,6 +6,7 @@ use alacritty_terminal::term::color::Colors;
 use alacritty_terminal::term::{RenderableContent, TermMode, viewport_to_point};
 use alacritty_terminal::vte::ansi::{Color as AnsiColor, CursorShape, NamedColor};
 use iced::advanced::clipboard::Kind as ClipboardKind;
+use iced::advanced::input_method::{self, InputMethod, Preedit, Purpose};
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::mouse::{Click, click};
 use iced::advanced::renderer::{self, Quad, Renderer as _};
@@ -127,6 +128,8 @@ struct State {
     /// Se acaba de copiar la salida de este comando.
     copied: Option<CommandBlock>,
     pending_scroll: f32,
+    /// Tilde pulsada que espera a su letra.
+    preedit: Option<Preedit>,
 }
 
 impl State {
@@ -145,6 +148,7 @@ impl State {
             copy_button: None,
             copied: None,
             pending_scroll: 0.0,
+            preedit: None,
         }
     }
 }
@@ -204,6 +208,14 @@ impl<Message> Widget<Message, Theme, Renderer> for TerminalView<'_, Message> {
                 shell.request_redraw();
             }
         }
+        // iced lo olvida en cada fotograma: hay que volver a pedirlo.
+        if let Event::Window(window::Event::RedrawRequested(_)) = event
+            && input::NEEDS_INPUT_METHOD
+            && self.active
+            && state.window_focused
+        {
+            shell.request_input_method(&self.input_method(state, layout.bounds()));
+        }
         let handled = match event {
             Event::Window(window::Event::Focused) => {
                 state.window_focused = true;
@@ -214,6 +226,12 @@ impl<Message> Widget<Message, Theme, Renderer> for TerminalView<'_, Message> {
                 true
             }
             Event::Keyboard(event) => self.on_key(state, event, clipboard, shell),
+            Event::InputMethod(event) if self.active => {
+                if let Some(text) = compose(&mut state.preedit, event) {
+                    self.terminal.type_input(text.into_bytes());
+                }
+                true
+            }
             Event::Mouse(event) => {
                 // Se admite salir del área mientras se arrastra una selección.
                 let position = if state.pressed.is_some() {
@@ -330,6 +348,23 @@ impl<Message> Widget<Message, Theme, Renderer> for TerminalView<'_, Message> {
 }
 
 impl<Message> TerminalView<'_, Message> {
+    /// Pide componer texto junto al cursor, donde se ve la tilde pendiente.
+    fn input_method(&self, state: &State, bounds: Rectangle) -> InputMethod {
+        let (row, column) = self.terminal.with_term(|term| {
+            let point = term.grid().cursor.point;
+            let row = point.line.0 + term.grid().display_offset() as i32;
+            (usize::try_from(row).unwrap_or(0), point.column.0)
+        });
+        InputMethod::Enabled {
+            cursor: cell_area(bounds, state.cell, column, row, 1),
+            purpose: Purpose::Terminal,
+            preedit: state.preedit.clone().map(|preedit| Preedit {
+                text_size: Some(Pixels(self.appearance.font_size)),
+                ..preedit
+            }),
+        }
+    }
+
     fn on_key(
         &self,
         state: &mut State,
@@ -1029,6 +1064,25 @@ fn row_zone(bounds: Rectangle, cell: Size, row: usize) -> Rectangle {
     zone.intersection(&bounds).unwrap_or(zone)
 }
 
+/// Sigue una composición, como la tilde antes de su letra. Al terminar,
+/// devuelve el texto que hay que escribir.
+fn compose(preedit: &mut Option<Preedit>, event: &input_method::Event) -> Option<String> {
+    let (pending, text) = match event {
+        input_method::Event::Opened | input_method::Event::Closed => (None, None),
+        input_method::Event::Preedit(content, selection) => {
+            let pending = Preedit {
+                content: content.clone(),
+                selection: selection.clone(),
+                text_size: None,
+            };
+            ((!content.is_empty()).then_some(pending), None)
+        }
+        input_method::Event::Commit(text) => (None, Some(text.clone())),
+    };
+    *preedit = pending;
+    text
+}
+
 /// Explica cómo abrir el enlace y a dónde lleva, que puede no ser lo que se lee.
 fn draw_link_hint(renderer: &mut Renderer, link: &str, bounds: Rectangle, palette: &Palette) {
     const HEIGHT: f32 = 26.0;
@@ -1209,6 +1263,30 @@ mod tests {
 
     fn draw(content: &str) -> Vec<u8> {
         drawn(content).screenshot(SCREEN, 1.0, Color::BLACK)
+    }
+
+    #[test]
+    fn a_dead_key_waits_for_its_letter() {
+        use input_method::Event::{Commit, Preedit as Pending};
+        let mut preedit = None;
+
+        assert_eq!(compose(&mut preedit, &Pending("´".into(), None)), None);
+        assert_eq!(preedit.as_ref().map(|p| p.content.as_str()), Some("´"));
+
+        assert_eq!(compose(&mut preedit, &Pending(String::new(), None)), None);
+        let written = compose(&mut preedit, &Commit("á".into()));
+        assert_eq!(written.as_deref(), Some("á"));
+        assert_eq!(preedit, None);
+    }
+
+    #[test]
+    fn a_cancelled_dead_key_writes_nothing() {
+        use input_method::Event::{Closed, Preedit as Pending};
+        let mut preedit = None;
+
+        compose(&mut preedit, &Pending("´".into(), None));
+        assert_eq!(compose(&mut preedit, &Closed), None);
+        assert_eq!(preedit, None);
     }
 
     /// Si un texto no es igual a sí mismo, iced repinta toda la pantalla con
