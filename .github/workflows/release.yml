@@ -57,3 +57,17 @@ jobs:
           path: assets-to-publish
           merge-multiple: true
       - run: gh release create "$GITHUB_REF_NAME" install.sh assets-to-publish/* --generate-notes
+
+  # Lo mismo que hará quien la instale, con el idioma de un equipo normal.
+  verify:
+    needs: publish
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, macos-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      LC_ALL: en_US.UTF-8
+    steps:
+      - run: curl -fsSL "https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/install.sh" | sh
+      - run: test -x ~/.local/bin/terminal

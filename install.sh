@@ -42,7 +42,8 @@ main() {
     folder=$(mktemp -d)
     trap 'rm -rf "$folder"' EXIT
 
-    echo "Descargando $asset…"
+    # Con llaves: el sh de macOS tomaría los bytes de «…» como parte del nombre.
+    echo "Descargando ${asset}…"
     curl -fsSL -o "$folder/$asset" "https://github.com/$REPO/releases/latest/download/$asset" || fail "no se pudo descargar $asset"
     tar -xzf "$folder/$asset" -C "$folder"
     install_binary "$folder/terminal"
