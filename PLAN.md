@@ -89,7 +89,7 @@ Lo comprobado hasta ahora fue con teclas simuladas:
 
 ### Linux
 
-- [ ] Tildes en Wayland
+- [x] Tildes en Wayland (en un escritorio anidado, con teclas simuladas)
 - [ ] Abrirla desde la entrada del menú que crea `install.sh`, en un escritorio real
 
 ### Mac Intel

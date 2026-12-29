@@ -17,11 +17,12 @@ use iced::keyboard::{self, Modifiers};
 use iced::mouse::{self, ScrollDelta};
 use iced::{
     Border, Color, Element, Event, Font, Length, Pixels, Point, Rectangle, Renderer, Size, Theme,
-    alignment, font, window,
+    alignment, window,
 };
 
 use crate::commands::{self, CommandBlock};
 use crate::copy_button::CopyButton;
+use crate::fonts::Fonts;
 use crate::input::{self, Edit};
 use crate::keymap::{self, Command, Shortcut};
 use crate::language::tr_format;
@@ -46,7 +47,7 @@ const UNWRAPPED: f32 = 100_000.0;
 type Paragraph = <Renderer as text::Renderer>::Paragraph;
 
 pub struct Appearance {
-    pub font: Font,
+    pub fonts: Fonts,
     pub font_size: f32,
     pub palette: Palette,
     /// Los mismos colores, para los botones y listas de iced.
@@ -137,7 +138,7 @@ impl State {
     fn new(appearance: &Appearance) -> Self {
         Self {
             cell: measure_cell(appearance),
-            font: appearance.font,
+            font: appearance.fonts.regular,
             font_size: appearance.font_size,
             window_focused: true,
             modifiers: Modifiers::empty(),
@@ -170,7 +171,7 @@ impl<Message> Widget<Message, Theme, Renderer> for TerminalView<'_, Message> {
     fn layout(&mut self, tree: &mut Tree, _: &Renderer, limits: &layout::Limits) -> layout::Node {
         let size = limits.max();
         let state = tree.state.downcast_mut::<State>();
-        let (font, font_size) = (self.appearance.font, self.appearance.font_size);
+        let (font, font_size) = (self.appearance.fonts.regular, self.appearance.font_size);
         if (state.font, state.font_size) != (font, font_size) {
             (state.font, state.font_size) = (font, font_size);
             state.cell = measure_cell(self.appearance);
@@ -948,13 +949,10 @@ impl Style {
             foreground = Color::TRANSPARENT;
         }
 
-        let mut font = appearance.font;
-        if cell.flags.contains(Flags::BOLD) {
-            font.weight = font::Weight::Bold;
-        }
-        if cell.flags.contains(Flags::ITALIC) {
-            font.style = font::Style::Italic;
-        }
+        let font = appearance.fonts.styled(
+            cell.flags.contains(Flags::BOLD),
+            cell.flags.contains(Flags::ITALIC),
+        );
 
         Self {
             foreground,
@@ -1232,7 +1230,7 @@ fn measure_cell(appearance: &Appearance) -> Size {
     let height = (appearance.font_size * LINE_HEIGHT).ceil();
     let text = cell_text(
         SAMPLE,
-        appearance.font,
+        appearance.fonts.regular,
         appearance.font_size,
         height,
         Size::INFINITE,

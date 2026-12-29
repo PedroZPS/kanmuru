@@ -6,18 +6,18 @@ use alacritty_terminal::index::Direction;
 use iced::futures::channel::oneshot;
 use iced::keyboard::{self, key::Named};
 use iced::widget::pane_grid::{Axis, Configuration, Pane, ResizeEvent};
-use iced::{Color, Font, Size, Subscription, Task, Theme, mouse, widget, window};
+use iced::{Color, Size, Subscription, Task, Theme, mouse, widget, window};
 
 use crate::actions;
 use crate::activity::{Activity, CHECK_DELAY};
 use crate::blur;
-use crate::config::{Config, FONT_SIZES, FontWeight, Setting};
+use crate::config::{Config, FONT_SIZES, Setting};
+use crate::fonts::{self, Fonts};
 use crate::keymap::{self, Command, Zoom};
 use crate::language::{self, tr_format};
 use crate::links;
 use crate::menu;
 use crate::notifications;
-use crate::settings_panel::{is_installed, monospaced_fonts};
 use crate::tabs::{Closed, Tab, Tabs};
 use crate::terminal::{Event, Launch, Results, Terminal, Update};
 use crate::terminal_view::Appearance;
@@ -367,9 +367,6 @@ impl App {
 
     fn apply(&mut self, setting: Setting) -> Task<Message> {
         let had_title_bar = self.config.system_title_bar;
-        if let Setting::FontFamily(family) = &setting {
-            self.appearance.font = font(Some(family));
-        }
         if let Setting::Cursor(cursor) = setting {
             self.with_tabs(|tabs| {
                 tabs.iter()
@@ -382,13 +379,16 @@ impl App {
         if let Setting::Blur(radius) = setting {
             blur::set(radius);
         }
+        let changes_font = matches!(setting, Setting::FontFamily(_) | Setting::FontWeight(_));
         self.config.apply(setting);
 
         let palette = self.config.palette();
         self.appearance.widgets = palette.widget_theme();
         self.appearance.palette = palette;
         self.appearance.font_size = self.config.font_size;
-        self.appearance.font.weight = weight(self.config.font_weight);
+        if changes_font {
+            self.appearance.fonts = fonts(&self.config);
+        }
 
         if self.config.system_title_bar == had_title_bar {
             Task::none()
@@ -730,7 +730,7 @@ impl App {
             Command::ToggleSettings => {
                 self.settings = match self.settings {
                     Some(_) => None,
-                    None => Some(monospaced_fonts()),
+                    None => Some(fonts::monospaced()),
                 };
             }
             Command::GoToTab(index) => self.with_tabs(|tabs| tabs.select(index)),
@@ -796,8 +796,14 @@ impl App {
             directory: directory.or_else(starting_folder),
             cursor: self.config.cursor,
         };
-        match Terminal::spawn(launch) {
-            Ok((terminal, events)) => {
+        match Terminal::spawn_or_default(launch) {
+            Ok(((terminal, events), failure)) => {
+                if let Some(error) = failure {
+                    self.notice = Some(tr_format!(
+                        "No se pudo abrir el shell elegido, así que se usa el del sistema: {error}",
+                        "Could not start the chosen shell, so the system one is used: {error}"
+                    ));
+                }
                 let id = self.next_id;
                 self.next_id += 1;
                 let session = Session {
@@ -934,20 +940,9 @@ fn with_window(action: impl Fn(window::Id) -> Task<Message> + Send + 'static) ->
     window::latest().and_then(action)
 }
 
-/// Si falta la fuente elegida se usa la del sistema: iced pondría una en la que
-/// las letras no miden lo mismo.
-fn font(family: Option<&str>) -> Font {
-    family
-        .filter(|family| is_installed(family))
-        // iced pide nombres `'static`: cada fuente elegida ocupa unos bytes hasta salir.
-        .map_or(Font::MONOSPACE, |family| {
-            Font::with_name(family.to_owned().leak())
-        })
-}
-
 fn missing_font(config: &Config) -> Option<String> {
     let family = config.font_family.as_deref()?;
-    (!is_installed(family)).then(|| {
+    (!fonts::is_installed(family)).then(|| {
         tr_format!(
             "La fuente «{family}» no está instalada; se usa la del sistema.",
             "The font “{family}” is not installed; using the system one."
@@ -955,20 +950,14 @@ fn missing_font(config: &Config) -> Option<String> {
     })
 }
 
-fn weight(weight: FontWeight) -> iced::font::Weight {
-    match weight {
-        FontWeight::Normal => iced::font::Weight::Normal,
-        FontWeight::Medium => iced::font::Weight::Medium,
-    }
+fn fonts(config: &Config) -> Fonts {
+    Fonts::new(config.font_family.as_deref(), config.font_weight)
 }
 
 fn appearance(config: &Config) -> Appearance {
     let palette = config.palette();
     Appearance {
-        font: Font {
-            weight: weight(config.font_weight),
-            ..font(config.font_family.as_deref())
-        },
+        fonts: fonts(config),
         font_size: config.font_size,
         widgets: palette.widget_theme(),
         palette,
@@ -980,10 +969,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_missing_font_is_reported_and_replaced() {
+    fn a_missing_font_is_reported() {
         let mut missing = Config::default();
         missing.apply(Setting::FontFamily("Una que no existe".to_owned()));
-        assert_eq!(font(missing.font_family.as_deref()), Font::MONOSPACE);
         assert!(missing_font(&missing).is_some_and(|notice| notice.contains("Una que no existe")));
         assert_eq!(missing_font(&Config::default()), None);
     }

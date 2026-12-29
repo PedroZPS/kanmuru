@@ -40,13 +40,15 @@ pub enum Update {
 }
 
 /// Qué ejecutar y dónde. Sin programa, el shell del usuario.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Launch {
     pub program: Option<String>,
     pub args: Vec<String>,
     pub directory: Option<PathBuf>,
     pub cursor: Cursor,
 }
+
+pub type Spawned = (Terminal, UnboundedReceiver<Event>);
 
 /// Resultados de una búsqueda y cuál se está viendo, contando desde arriba.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -82,7 +84,23 @@ pub struct Terminal {
 }
 
 impl Terminal {
-    pub fn spawn(launch: Launch) -> io::Result<(Self, UnboundedReceiver<Event>)> {
+    /// Si el programa elegido no arranca, abre el shell del usuario y devuelve
+    /// también el motivo.
+    pub fn spawn_or_default(launch: Launch) -> io::Result<(Spawned, Option<io::Error>)> {
+        let default = Launch {
+            program: None,
+            args: Vec::new(),
+            ..launch.clone()
+        };
+        let chosen = launch.program.is_some();
+        match Self::spawn(launch) {
+            Ok(spawned) => Ok((spawned, None)),
+            Err(error) if chosen => Ok((Self::spawn(default)?, Some(error))),
+            Err(error) => Err(error),
+        }
+    }
+
+    pub fn spawn(launch: Launch) -> io::Result<Spawned> {
         let (sender, events) = mpsc::unbounded();
         let redraw_pending = Arc::new(AtomicBool::new(false));
         let listener = Listener {
@@ -498,6 +516,18 @@ mod tests {
 
     fn cell(line: i32, column: usize) -> Point {
         Point::new(line.into(), column.into())
+    }
+
+    #[test]
+    fn a_missing_shell_is_replaced_by_the_default_one() {
+        let launch = |program: &str| Launch {
+            program: Some(program.to_owned()),
+            ..Default::default()
+        };
+        let (_, reason) = Terminal::spawn_or_default(launch("/no/existe")).unwrap();
+        assert!(reason.is_some());
+        let (_, reason) = Terminal::spawn_or_default(launch("/bin/sh")).unwrap();
+        assert!(reason.is_none());
     }
 
     #[test]

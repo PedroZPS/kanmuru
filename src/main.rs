@@ -7,6 +7,7 @@ mod commands;
 mod config;
 mod copy_button;
 mod files;
+mod fonts;
 mod input;
 mod keymap;
 mod language;

@@ -1,6 +1,5 @@
 use std::fmt::Display;
 
-use iced::advanced::graphics::text::font_system;
 use iced::widget::{
     Row, button, center_x, column, container, opaque, pick_list, right, row, scrollable, slider,
     space, text, toggler,
@@ -301,35 +300,4 @@ fn blur_setting<'a>(radius: f32) -> Element<'a, Message> {
     })
     .step(1.0_f32);
     slide(tr("Desenfoque", "Blur"), format!("{radius:.0} px"), control)
-}
-
-pub fn is_installed(family: &str) -> bool {
-    font_system().write().is_ok_and(|mut fonts| {
-        let mut names = fonts.raw().db().faces().flat_map(|face| &face.families);
-        names.any(|(name, _)| name == family)
-    })
-}
-
-/// Fuentes instaladas en las que todas las letras miden lo mismo.
-pub fn monospaced_fonts() -> Vec<String> {
-    let Ok(mut fonts) = font_system().write() else {
-        return Vec::new();
-    };
-    let fonts = fonts.raw().db();
-    let mut families: Vec<String> = fonts
-        .faces()
-        .filter(|face| face.monospaced)
-        .filter(|face| fonts.with_face_data(face.id, has_letters) == Some(true))
-        .filter_map(|face| face.families.first())
-        .map(|(family, _)| family.clone())
-        .collect();
-    families.sort_unstable();
-    families.dedup();
-    families
-}
-
-/// Descarta las fuentes de emojis o símbolos, que no sirven para escribir.
-fn has_letters(font: &[u8], index: u32) -> bool {
-    ttf_parser::Face::parse(font, index)
-        .is_ok_and(|face| "aZ0$".chars().all(|c| face.glyph_index(c).is_some()))
 }
