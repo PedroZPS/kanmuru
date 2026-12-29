@@ -51,6 +51,8 @@ install_menu_entry() {
     # El menú no siempre conoce ~/.local/bin.
     sed "s|^Exec=.*|Exec=\"$BIN/kanmuru\"|" "$1/kanmuru.desktop" >"$SHARE/applications/kanmuru.desktop"
     cp "$1/icon.svg" "$SHARE/icons/hicolor/scalable/apps/kanmuru.svg"
+    # Sin esto, el escritorio no busca iconos nuevos hasta volver a entrar.
+    touch "$SHARE/icons/hicolor"
 }
 
 # Para abrirla desde Spotlight, Launchpad o el Dock.
