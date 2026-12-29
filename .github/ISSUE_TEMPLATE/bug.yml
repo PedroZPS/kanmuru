@@ -1,0 +1,36 @@
+name: Bug report / Informar de un fallo
+description: Something does not work / Algo no funciona
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens, and what did you expect? / ¿Qué pasa y qué esperabas?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce / Pasos para repetirlo
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Kanmuru version / Versión de Kanmuru
+      description: Run `echo $TERM_PROGRAM_VERSION` inside Kanmuru / Ejecuta `echo $TERM_PROGRAM_VERSION` dentro de Kanmuru
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: System / Sistema
+      placeholder: Ubuntu 24.04, GNOME, Wayland — macOS 15, Apple Silicon
+    validations:
+      required: true
+  - type: textarea
+    id: config
+    attributes:
+      label: config.toml
+      description: Only if it may matter / Solo si puede influir
+      render: toml

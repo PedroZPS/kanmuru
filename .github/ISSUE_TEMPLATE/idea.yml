@@ -1,0 +1,14 @@
+name: Idea
+description: Suggest an improvement / Proponer una mejora
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What would you like to do that you cannot do now? / ¿Qué te gustaría hacer que ahora no puedes?
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: How would you solve it? / ¿Cómo lo resolverías?
