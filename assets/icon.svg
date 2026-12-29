@@ -1,7 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
-  <!-- Un ❯ con forma de rayo que acaba en mechones. -->
+  <!-- Un ❯ con forma de rayo, partido en diagonal, y el cursor. -->
   <defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3fb6ff"/><stop offset="1" stop-color="#1f5ae6"/></linearGradient></defs>
   <rect x="10" y="12" width="108" height="108" rx="26" fill="#153fa8"/>
   <rect x="10" y="8" width="108" height="108" rx="26" fill="url(#g)"/>
-  <path d="M34 20 Q74 28 98 62 Q74 90 38 108 Q52 90 56 78 Q46 84 32 86 Q48 76 64 61 Q46 56 28 42 Q42 46 54 46 Q48 32 34 20 Z" fill="#fff" stroke="#fff" stroke-width="3" stroke-linejoin="round"/>
+  <path d="M27.5 28.0 L46.9 28.0 L63.3 46.3 L46.4 56.4 Z" fill="#fff" stroke="#fff" stroke-width="3.5" stroke-linejoin="round"/>
+  <path d="M34.0 70.2 L68.6 52.3 L76.8 61.4 L31.0 98.4 L43.4 70.2 Z" fill="#fff" stroke="#fff" stroke-width="3.5" stroke-linejoin="round"/>
+  <rect x="82" y="88" width="24" height="10" rx="3" fill="#fff"/>
 </svg>
