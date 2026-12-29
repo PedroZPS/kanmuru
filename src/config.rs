@@ -2,10 +2,12 @@ use std::fmt;
 use std::ops::RangeInclusive;
 use std::path::PathBuf;
 
+use serde::de::Error;
 use serde::{Deserialize, Deserializer, Serialize};
 use toml_edit::{DocumentMut, value};
 
 use crate::files;
+use crate::language::{Language, tr, tr_format};
 use crate::palette::{ColorOverrides, Palette};
 use crate::themes::ThemeName;
 
@@ -18,6 +20,7 @@ pub const DEFAULT_BLUR: f32 = 40.0;
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Config {
+    pub language: Language,
     pub theme: ThemeName,
     pub opacity: f32,
     /// Cuánto se difumina lo que se ve detrás, donde el sistema sabe hacerlo.
@@ -64,6 +67,7 @@ pub enum FontWeight {
 /// Un ajuste que se puede cambiar desde la aplicación.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Setting {
+    Language(Language),
     Theme(ThemeName),
     Opacity(f32),
     Blur(f32),
@@ -81,6 +85,7 @@ pub enum Setting {
 impl Default for Config {
     fn default() -> Self {
         Self {
+            language: Language::default(),
             theme: ThemeName::default(),
             opacity: 0.93,
             blur: DEFAULT_BLUR,
@@ -107,7 +112,11 @@ impl Config {
         let Some(path) = path() else {
             return (Self::default(), None);
         };
-        match files::read(&path).and_then(|text| Self::parse(&text)) {
+        let copied = files::copy_from_old_name(&path).map_err(|error| error.to_string());
+        match copied
+            .and_then(|()| files::read(&path))
+            .and_then(|text| Self::parse(&text))
+        {
             Ok(config) => (config, None),
             Err(error) => (
                 Self::default(),
@@ -122,6 +131,7 @@ impl Config {
 
     pub fn apply(&mut self, setting: Setting) {
         match setting {
+            Setting::Language(language) => self.language = language,
             Setting::Theme(theme) => self.theme = theme,
             Setting::Opacity(opacity) => self.opacity = opacity,
             Setting::Blur(radius) => self.blur = radius,
@@ -150,7 +160,10 @@ impl Config {
 impl Setting {
     /// Guarda el ajuste en el archivo, sin tocar lo demás.
     pub fn save(&self) -> Result<(), String> {
-        let path = path().ok_or("no se encuentra la carpeta personal")?;
+        let path = path().ok_or(tr(
+            "no se encuentra la carpeta personal",
+            "the home folder was not found",
+        ))?;
         let text = self.write_to(&files::read(&path)?)?;
         files::replace(&path, &text).map_err(|error| format!("{}: {error}", path.display()))
     }
@@ -160,6 +173,7 @@ impl Setting {
             .parse()
             .map_err(|error: toml_edit::TomlError| error.to_string())?;
         let (name, new) = match self {
+            Self::Language(language) => ("language", value(name_of(language)?)),
             Self::Theme(theme) => ("theme", value(name_of(theme)?)),
             Self::Opacity(opacity) => ("opacity", value(decimal(*opacity))),
             Self::Blur(radius) => ("blur", value(decimal(*radius))),
@@ -178,7 +192,9 @@ impl Setting {
             // Conserva el comentario que haya en la misma línea.
             Some(old) => {
                 let decor = old.decor().clone();
-                *old = new.into_value().map_err(|_| "valor no válido")?;
+                *old = new
+                    .into_value()
+                    .map_err(|_| tr("valor no válido", "invalid value"))?;
                 *old.decor_mut() = decor;
             }
             None => document[name] = new,
@@ -194,9 +210,9 @@ impl Cursor {
 impl fmt::Display for Cursor {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(match self {
-            Self::Block => "Bloque",
-            Self::Beam => "Barra",
-            Self::Underline => "Línea",
+            Self::Block => tr("Bloque", "Block"),
+            Self::Beam => tr("Barra", "Beam"),
+            Self::Underline => tr("Línea", "Underline"),
         })
     }
 }
@@ -204,13 +220,19 @@ impl fmt::Display for Cursor {
 /// Antes solo se podía activar o quitar, con `true` o `false`.
 fn blur<'de, D: Deserializer<'de>>(deserializer: D) -> Result<f32, D::Error> {
     #[derive(Deserialize)]
-    #[serde(untagged, expecting = "blur debe ser un número, true o false")]
+    #[serde(untagged)]
     enum Blur {
         Enabled(bool),
         Radius(f32),
     }
 
-    Ok(match Blur::deserialize(deserializer)? {
+    let blur = Blur::deserialize(deserializer).map_err(|_| {
+        D::Error::custom(tr(
+            "blur debe ser un número, true o false",
+            "blur must be a number, true or false",
+        ))
+    })?;
+    Ok(match blur {
         Blur::Enabled(true) => DEFAULT_BLUR,
         Blur::Enabled(false) => 0.0,
         Blur::Radius(radius) => radius,
@@ -222,7 +244,10 @@ fn check(name: &str, value: f32, range: &RangeInclusive<f32>) -> Result<(), Stri
         return Ok(());
     }
     let (start, end) = (range.start(), range.end());
-    Err(format!("{name} debe estar entre {start} y {end}"))
+    Err(tr_format!(
+        "{name} debe estar entre {start} y {end}",
+        "{name} must be between {start} and {end}"
+    ))
 }
 
 /// Nombre con el que `serde` escribe una opción.
@@ -231,7 +256,7 @@ fn name_of(option: &impl Serialize) -> Result<String, String> {
     value
         .as_str()
         .map(str::to_owned)
-        .ok_or_else(|| "opción sin nombre".to_owned())
+        .ok_or_else(|| tr("opción sin nombre", "unnamed option").to_owned())
 }
 
 /// Evita que 0.93 se guarde como 0.9300000071525574.
@@ -305,6 +330,7 @@ mod tests {
     #[test]
     fn every_setting_can_be_read_back() {
         let settings = [
+            Setting::Language(Language::Spanish),
             Setting::Theme(ThemeName::Catppuccin),
             Setting::Opacity(0.7),
             Setting::Blur(25.0),

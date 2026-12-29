@@ -1,3 +1,5 @@
+use std::fmt::Display;
+
 use iced::advanced::graphics::text::font_system;
 use iced::widget::{
     Row, button, center_x, column, container, opaque, pick_list, right, row, scrollable, slider,
@@ -11,6 +13,7 @@ use crate::config::{
     BLURS, Config, Cursor, DEFAULT_BLUR, FONT_SIZES, FontWeight, PADDINGS, Setting,
 };
 use crate::keymap::Command;
+use crate::language::{Language, tr};
 use crate::palette::Palette;
 use crate::themes::ThemeName;
 use crate::widgets::{LABEL_SIZE, RADIUS, floating, icon_button, thin_scrollbar};
@@ -32,20 +35,23 @@ pub fn settings_panel<'a>(
 ) -> Element<'a, Message> {
     let color = palette.foreground();
     let header = row![
-        text("Configuración").size(15).width(Fill),
+        text(tr("Configuración", "Settings")).size(15).width(Fill),
         icon_button("×", color, Message::Command(Command::ToggleSettings)),
     ]
     .align_y(Center);
     let content = column![
-        section("Tema", palette),
+        section(tr("Tema", "Theme"), palette),
         themes(config.theme, palette),
-        section("Texto", palette),
+        section(tr("Texto", "Text"), palette),
         text_settings(config, fonts, palette),
-        section("Ventana", palette),
-        window_settings(config),
-        text("Más opciones en config.toml")
-            .size(SMALL_SIZE)
-            .color(color.scale_alpha(0.5)),
+        section(tr("Ventana", "Window"), palette),
+        window_settings(config, palette),
+        text(tr(
+            "Más opciones en config.toml",
+            "More options in config.toml"
+        ))
+        .size(SMALL_SIZE)
+        .color(color.scale_alpha(0.5)),
     ]
     .spacing(6)
     // Sitio para la barra de desplazamiento.
@@ -162,7 +168,7 @@ fn text_settings<'a>(
     let font = pick_list(fonts, config.font_family.clone(), |family| {
         Message::Change(Setting::FontFamily(family))
     })
-    .placeholder("La del sistema")
+    .placeholder(tr("La del sistema", "System default"))
     .text_size(LABEL_SIZE)
     .width(246);
     let resize = |change: f32| {
@@ -177,10 +183,10 @@ fn text_settings<'a>(
     .align_y(Center);
 
     column![
-        setting("Fuente", font),
-        setting("Tamaño", size),
+        setting(tr("Fuente", "Font"), font),
+        setting(tr("Tamaño", "Size"), size),
         switch(
-            "Letra más gruesa",
+            tr("Letra más gruesa", "Heavier text"),
             config.font_weight == FontWeight::Medium,
             |medium| {
                 Setting::FontWeight(if medium {
@@ -190,16 +196,25 @@ fn text_settings<'a>(
                 })
             }
         ),
-        setting("Cursor", cursors(config.cursor, palette)),
+        setting(
+            "Cursor",
+            choices(Cursor::ALL, config.cursor, Setting::Cursor, palette)
+        ),
     ]
     .into()
 }
 
-fn cursors<'a>(current: Cursor, palette: &Palette) -> Element<'a, Message> {
+/// Opciones en fila, con la actual resaltada.
+fn choices<'a, T: Copy + PartialEq + Display, const N: usize>(
+    options: [T; N],
+    current: T,
+    setting: fn(T) -> Setting,
+    palette: &Palette,
+) -> Element<'a, Message> {
     let color = palette.foreground();
-    let options = Cursor::ALL.map(|cursor| {
-        let selected = cursor == current;
-        button(text(cursor.to_string()).size(LABEL_SIZE))
+    let options = options.map(|option| {
+        let selected = option == current;
+        button(text(option.to_string()).size(LABEL_SIZE))
             .padding([3, 10])
             .style(move |_: &Theme, _| button::Style {
                 text_color: color.scale_alpha(if selected { 1.0 } else { 0.65 }),
@@ -207,7 +222,7 @@ fn cursors<'a>(current: Cursor, palette: &Palette) -> Element<'a, Message> {
                 border: Border::default().rounded(RADIUS - 2.0),
                 ..Default::default()
             })
-            .on_press(Message::Change(Setting::Cursor(cursor)))
+            .on_press(Message::Change(setting(option)))
             .into()
     });
     container(row(options))
@@ -220,7 +235,7 @@ fn cursors<'a>(current: Cursor, palette: &Palette) -> Element<'a, Message> {
         .into()
 }
 
-fn window_settings<'a>(config: &Config) -> Element<'a, Message> {
+fn window_settings<'a>(config: &Config, palette: &Palette) -> Element<'a, Message> {
     let opacity = slider(MIN_OPACITY..=1.0, config.opacity, |opacity| {
         Message::Preview(Setting::Opacity(opacity))
     })
@@ -232,28 +247,39 @@ fn window_settings<'a>(config: &Config) -> Element<'a, Message> {
     // En macOS los botones de la ventana los pone siempre el sistema.
     let title_bar = (!cfg!(target_os = "macos")).then(|| {
         switch(
-            "Barra del sistema",
+            tr("Barra del sistema", "System title bar"),
             config.system_title_bar,
             Setting::SystemTitleBar,
         )
     });
 
+    let languages = choices(Language::ALL, config.language, Setting::Language, palette);
+
     column![
+        setting(tr("Idioma", "Language"), languages),
         slide(
-            "Opacidad",
+            tr("Opacidad", "Opacity"),
             format!("{:.0} %", config.opacity * 100.0),
             opacity
         ),
         blur_setting(config.blur),
-        slide("Margen", format!("{:.0} px", config.padding), padding),
-        switch("Pestañas a un lado", config.side_tabs, Setting::SideTabs),
+        slide(
+            tr("Margen", "Padding"),
+            format!("{:.0} px", config.padding),
+            padding
+        ),
         switch(
-            "Recordar pestañas",
+            tr("Pestañas a un lado", "Tabs on the side"),
+            config.side_tabs,
+            Setting::SideTabs
+        ),
+        switch(
+            tr("Recordar pestañas", "Remember tabs"),
             config.restore_tabs,
             Setting::RestoreTabs
         ),
         switch(
-            "Avisos de escritorio",
+            tr("Avisos de escritorio", "Desktop notifications"),
             config.notifications,
             Setting::Notifications
         ),
@@ -264,15 +290,24 @@ fn window_settings<'a>(config: &Config) -> Element<'a, Message> {
 
 fn blur_setting<'a>(radius: f32) -> Element<'a, Message> {
     if !blur::ADJUSTABLE {
-        return switch("Desenfoque (KDE, al reabrir)", radius > 0.0, |enabled| {
-            Setting::Blur(if enabled { DEFAULT_BLUR } else { 0.0 })
-        });
+        return switch(
+            tr("Desenfoque (KDE, al reabrir)", "Blur (KDE, on reopening)"),
+            radius > 0.0,
+            |enabled| Setting::Blur(if enabled { DEFAULT_BLUR } else { 0.0 }),
+        );
     }
     let control = slider(BLURS, radius, |radius| {
         Message::Preview(Setting::Blur(radius))
     })
     .step(1.0_f32);
-    slide("Desenfoque", format!("{radius:.0} px"), control)
+    slide(tr("Desenfoque", "Blur"), format!("{radius:.0} px"), control)
+}
+
+pub fn is_installed(family: &str) -> bool {
+    font_system().write().is_ok_and(|mut fonts| {
+        let mut names = fonts.raw().db().faces().flat_map(|face| &face.families);
+        names.any(|(name, _)| name == family)
+    })
 }
 
 /// Fuentes instaladas en las que todas las letras miden lo mismo.

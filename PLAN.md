@@ -1,6 +1,6 @@
 # Plan
 
-Terminal ligera para Linux y macOS 13+, en Rust.
+Kanmuru: terminal ligera para Linux y macOS 13+, en Rust.
 Este archivo es temporal: se borra al terminar todas las fases.
 
 ## Alcance

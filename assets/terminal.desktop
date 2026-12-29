@@ -1,9 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=Terminal ligera
-Comment=Terminal con pestañas y paneles
-Exec=terminal
-Icon=terminal-ligera
-Categories=System;TerminalEmulator;
-Keywords=shell;consola;comandos;
-StartupWMClass=terminal

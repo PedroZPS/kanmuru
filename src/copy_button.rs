@@ -4,6 +4,7 @@ use iced::advanced::text::{self, Renderer as _};
 use iced::{Border, Color, Font, Pixels, Point, Rectangle, Renderer, Size, alignment};
 
 use crate::commands::CommandBlock;
+use crate::language::tr;
 use crate::palette::Palette;
 use crate::widgets::{LABEL_SIZE, RADIUS};
 
@@ -57,9 +58,9 @@ impl CopyButton {
 
     pub fn draw(&self, renderer: &mut Renderer, palette: &Palette, copied: bool) {
         let (label, color) = if copied {
-            ("Copiado", palette.accent())
+            (tr("Copiado", "Copied"), palette.accent())
         } else {
-            ("Copiar salida", palette.foreground())
+            (tr("Copiar salida", "Copy output"), palette.foreground())
         };
         let strength = if self.hovered { 0.5 } else { 0.2 };
         renderer.with_layer(self.area, |renderer| {

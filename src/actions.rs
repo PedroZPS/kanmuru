@@ -5,6 +5,7 @@ use iced::widget::pane_grid::{Axis, Direction};
 use crate::app::Message;
 use crate::config::Setting;
 use crate::keymap::{Command, Zoom};
+use crate::language::tr;
 
 #[derive(Debug, Clone)]
 pub struct Action {
@@ -42,115 +43,133 @@ fn all(side_tabs: bool) -> Vec<Action> {
         message,
     };
     let tabs_label = if side_tabs {
-        "Poner las pestañas arriba"
+        tr("Poner las pestañas arriba", "Put tabs on top")
     } else {
-        "Poner las pestañas a un lado"
+        tr("Poner las pestañas a un lado", "Put tabs on the side")
     };
 
     vec![
-        command("Pestaña nueva", "Ctrl Shift T", "Cmd T", Command::NewTab),
         command(
-            "Pestaña siguiente",
+            tr("Pestaña nueva", "New tab"),
+            "Ctrl Shift T",
+            "Cmd T",
+            Command::NewTab,
+        ),
+        command(
+            tr("Pestaña siguiente", "Next tab"),
             "Ctrl Tab",
             "Ctrl Tab",
             Command::NextTab,
         ),
         command(
-            "Pestaña anterior",
+            tr("Pestaña anterior", "Previous tab"),
             "Ctrl Shift Tab",
             "Ctrl Shift Tab",
             Command::PreviousTab,
         ),
-        without_keys("Renombrar la pestaña", Message::StartRename),
+        without_keys(
+            tr("Renombrar la pestaña", "Rename tab"),
+            Message::StartRename,
+        ),
         command(
-            "Dividir panel a la derecha",
+            tr("Dividir panel a la derecha", "Split pane right"),
             "Ctrl Shift D",
             "Cmd D",
             Command::Split(Axis::Vertical),
         ),
         command(
-            "Dividir panel abajo",
+            tr("Dividir panel abajo", "Split pane down"),
             "Ctrl Shift E",
             "Cmd Shift D",
             Command::Split(Axis::Horizontal),
         ),
         command(
-            "Ampliar el panel o volver",
+            tr("Ampliar el panel o volver", "Maximize or restore pane"),
             "Ctrl Shift Enter",
             "Cmd Shift Enter",
             Command::ToggleMaximizePane,
         ),
-        command("Cerrar panel", "Ctrl Shift W", "Cmd W", Command::ClosePane),
         command(
-            "Ir al panel de la izquierda",
+            tr("Cerrar panel", "Close pane"),
+            "Ctrl Shift W",
+            "Cmd W",
+            Command::ClosePane,
+        ),
+        command(
+            tr("Ir al panel de la izquierda", "Go to left pane"),
             "Alt Shift ←",
             "Cmd Option ←",
             Command::Focus(Direction::Left),
         ),
         command(
-            "Ir al panel de la derecha",
+            tr("Ir al panel de la derecha", "Go to right pane"),
             "Alt Shift →",
             "Cmd Option →",
             Command::Focus(Direction::Right),
         ),
         command(
-            "Ir al panel de arriba",
+            tr("Ir al panel de arriba", "Go to pane above"),
             "Alt Shift ↑",
             "Cmd Option ↑",
             Command::Focus(Direction::Up),
         ),
         command(
-            "Ir al panel de abajo",
+            tr("Ir al panel de abajo", "Go to pane below"),
             "Alt Shift ↓",
             "Cmd Option ↓",
             Command::Focus(Direction::Down),
         ),
-        command("Buscar texto", "Ctrl Shift F", "Cmd F", Command::Search),
         command(
-            "Ir al comando anterior",
+            tr("Buscar texto", "Find text"),
+            "Ctrl Shift F",
+            "Cmd F",
+            Command::Search,
+        ),
+        command(
+            tr("Ir al comando anterior", "Go to previous command"),
             "Ctrl Shift ↑",
             "Cmd ↑",
             Command::JumpUp,
         ),
         command(
-            "Ir al comando siguiente",
+            tr("Ir al comando siguiente", "Go to next command"),
             "Ctrl Shift ↓",
             "Cmd ↓",
             Command::JumpDown,
         ),
         command(
-            "Mover la pestaña a la izquierda",
-            "Ctrl Shift RePág",
-            "Ctrl Shift RePág",
+            tr("Mover la pestaña a la izquierda", "Move tab left"),
+            tr("Ctrl Shift RePág", "Ctrl Shift PgUp"),
+            tr("Ctrl Shift RePág", "Ctrl Shift PgUp"),
             Command::MoveTabLeft,
         ),
         command(
-            "Mover la pestaña a la derecha",
-            "Ctrl Shift AvPág",
-            "Ctrl Shift AvPág",
+            tr("Mover la pestaña a la derecha", "Move tab right"),
+            tr("Ctrl Shift AvPág", "Ctrl Shift PgDn"),
+            tr("Ctrl Shift AvPág", "Ctrl Shift PgDn"),
             Command::MoveTabRight,
         ),
         command(
-            "Letra más grande",
+            tr("Letra más grande", "Larger text"),
             "Ctrl +",
             "Cmd +",
             Command::Zoom(Zoom::In),
         ),
         command(
-            "Letra más pequeña",
+            tr("Letra más pequeña", "Smaller text"),
             "Ctrl -",
             "Cmd -",
             Command::Zoom(Zoom::Out),
         ),
         command(
-            "Tamaño de letra normal",
+            tr("Tamaño de letra normal", "Normal text size"),
             "Ctrl 0",
             "Cmd 0",
             Command::Zoom(Zoom::Reset),
         ),
         without_keys(tabs_label, Message::Change(Setting::SideTabs(!side_tabs))),
         command(
-            "Abrir o cerrar la configuración",
+            tr("Abrir o cerrar la configuración", "Open or close settings"),
             "Ctrl ,",
             "Cmd ,",
             Command::ToggleSettings,

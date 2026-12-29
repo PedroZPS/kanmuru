@@ -3,6 +3,7 @@
 //! diferencia de unas filas guardadas aparte, se mueven con el texto al
 //! desplazarse o cambiar el tamaño.
 
+use crate::language::{tr, tr_format};
 use std::time::Duration;
 
 use alacritty_terminal::grid::Dimensions;
@@ -48,7 +49,7 @@ impl Outcome {
         if !self.failed() {
             return (self.elapsed >= LONG).then_some(elapsed);
         }
-        let failure = format!("falló ({})", self.status);
+        let failure = tr_format!("falló ({})", "failed ({})", self.status);
         Some(if self.elapsed >= NOTICEABLE {
             format!("{failure} · {elapsed}")
         } else {
@@ -93,7 +94,7 @@ pub fn finished_in_view<T>(term: &Term<T>) -> Vec<Finished> {
 fn describe(elapsed: Duration) -> String {
     let seconds = elapsed.as_secs();
     match seconds {
-        0..60 => format!("{:.1} s", elapsed.as_secs_f32()).replace('.', ","),
+        0..60 => format!("{:.1} s", elapsed.as_secs_f32()).replace('.', tr(",", ".")),
         60..3600 => format!("{} min {} s", seconds / 60, seconds % 60),
         _ => format!("{} h {} min", seconds / 3600, seconds % 3600 / 60),
     }

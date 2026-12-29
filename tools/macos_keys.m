@@ -3,7 +3,7 @@
 //
 //   clang -dynamiclib -fobjc-arc -framework Cocoa -Wno-deprecated-declarations \
 //       tools/macos_keys.m -o /tmp/keys.dylib
-//   KEYS=guion.txt DYLD_INSERT_LIBRARIES=/tmp/keys.dylib target/release/terminal
+//   KEYS=guion.txt DYLD_INSERT_LIBRARIES=/tmp/keys.dylib target/release/kanmuru
 //
 // El guion lleva una orden por línea:
 //   front            pone la ventana delante: sin foco no se componen tildes

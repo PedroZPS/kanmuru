@@ -1,10 +1,10 @@
 # Prompt para zsh con las marcas que usa la terminal para separar los comandos.
 # En ~/.zshrc, al final:
 #
-#   [[ $TERM_PROGRAM == terminal ]] && source ~/.config/terminal/prompt.zsh
+#   [[ $TERM_PROGRAM == kanmuru ]] && source ~/.config/kanmuru/prompt.zsh
 
 # En otras terminales se queda el prompt de siempre.
-[[ $TERM_PROGRAM == terminal ]] || return 0
+[[ $TERM_PROGRAM == kanmuru ]] || return 0
 
 zmodload zsh/datetime
 autoload -Uz add-zsh-hook

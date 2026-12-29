@@ -1,10 +1,10 @@
 [package]
-name = "terminal"
-version = "0.1.4"
+name = "kanmuru"
+version = "0.2.0"
 edition = "2024"
 description = "Terminal ligera con pestañas y paneles"
 license = "MIT"
-repository = "https://github.com/PedroZPS/terminal"
+repository = "https://github.com/PedroZPS/kanmuru"
 
 [lints.rust]
 unsafe_code = "forbid"
@@ -37,6 +37,7 @@ strip = true
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = { version = "0.6", default-features = false }
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSApplication", "NSButton", "NSControl", "NSMenu", "NSMenuItem", "NSResponder", "NSView", "NSWindow", "objc2-core-foundation"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSLocale", "NSString"] }
 rustix = { version = "1", features = ["termios"] }
 window_blur = { path = "crates/window_blur" }
 sysinfo = { version = "0.40", default-features = false, features = ["system"] }
@@ -50,7 +51,7 @@ extended-description = "Pestañas, paneles divididos, transparencia y copia al s
 recommends = "libnotify-bin"
 depends = "$auto, libx11-6, libx11-xcb1, libxcb1, libxcursor1, libxi6, libxkbcommon0, libxkbcommon-x11-0"
 assets = [
-    ["target/release/terminal", "usr/bin/", "755"],
-    ["assets/terminal.desktop", "usr/share/applications/", "644"],
-    ["assets/icon.svg", "usr/share/icons/hicolor/scalable/apps/terminal-ligera.svg", "644"],
+    ["target/release/kanmuru", "usr/bin/", "755"],
+    ["assets/kanmuru.desktop", "usr/share/applications/", "644"],
+    ["assets/icon.svg", "usr/share/icons/hicolor/scalable/apps/kanmuru.svg", "644"],
 ]

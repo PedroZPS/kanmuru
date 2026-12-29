@@ -1,3 +1,4 @@
+use crate::language::tr_format;
 use alacritty_terminal::term::color::Colors;
 use alacritty_terminal::vte::ansi::{Color as AnsiColor, NamedColor, Rgb};
 use iced::{Color, Theme};
@@ -62,7 +63,7 @@ impl Palette {
     /// Tema para los botones, listas y deslizadores de la aplicación.
     pub fn widget_theme(&self) -> Theme {
         Theme::custom(
-            "Terminal",
+            "Kanmuru",
             iced::theme::Palette {
                 background: self.background(),
                 text: self.foreground(),
@@ -174,7 +175,12 @@ impl TryFrom<String> for Hex {
             .filter(|digits| digits.len() == 6 && digits.bytes().all(|b| b.is_ascii_hexdigit()))
             .and_then(|digits| u32::from_str_radix(digits, 16).ok())
             .map(|hex| Self(rgb(hex)))
-            .ok_or_else(|| format!("«{text}» no es un color como #1e90ff"))
+            .ok_or_else(|| {
+                tr_format!(
+                    "«{text}» no es un color como #1e90ff",
+                    "“{text}” is not a color like #1e90ff"
+                )
+            })
     }
 }
 

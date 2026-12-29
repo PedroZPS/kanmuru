@@ -971,6 +971,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "kanmuru"
+version = "0.2.0"
+dependencies = [
+ "alacritty_terminal",
+ "iced",
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "objc2-foundation 0.3.2",
+ "rustix 1.1.7",
+ "serde",
+ "sysinfo",
+ "toml",
+ "toml_edit",
+ "ttf-parser",
+ "window_blur",
+]
+
+[[package]]
 name = "kurbo"
 version = "0.10.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2096,23 +2114,6 @@ dependencies = [
  "objc2-core-foundation",
  "objc2-io-kit",
  "windows",
-]
-
-[[package]]
-name = "terminal"
-version = "0.1.4"
-dependencies = [
- "alacritty_terminal",
- "iced",
- "objc2 0.6.5",
- "objc2-app-kit 0.3.2",
- "rustix 1.1.7",
- "serde",
- "sysinfo",
- "toml",
- "toml_edit",
- "ttf-parser",
- "window_blur",
 ]
 
 [[package]]

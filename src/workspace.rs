@@ -52,6 +52,8 @@ impl Layout {
     }
 }
 
+const FILE: &str = "tabs.toml";
+
 /// Archivo en el que se recuerda. Solo lo usa una ventana a la vez: si no, la
 /// segunda abriría las mismas pestañas y luego una borraría lo de la otra.
 pub struct Memory {
@@ -65,7 +67,10 @@ impl Memory {
     /// `None` si ya la usa otra ventana.
     pub fn open() -> io::Result<Option<Self>> {
         match files::app_folder("XDG_STATE_HOME", ".local/state") {
-            Some(folder) => Self::open_in(&folder),
+            Some(folder) => {
+                files::copy_from_old_name(&folder.join(FILE))?;
+                Self::open_in(&folder)
+            }
             None => Ok(None),
         }
     }
@@ -75,7 +80,7 @@ impl Memory {
         let lock = File::create(folder.join("lock"))?;
         match lock.try_lock() {
             Ok(()) => Ok(Some(Self {
-                path: folder.join("tabs.toml"),
+                path: folder.join(FILE),
                 saved: None,
                 _lock: lock,
             })),
@@ -111,7 +116,7 @@ mod tests {
     use std::{env, thread};
 
     fn folder(name: &str) -> PathBuf {
-        let folder = env::temp_dir().join(format!("terminal-{}-{name}", std::process::id()));
+        let folder = env::temp_dir().join(format!("kanmuru-{}-{name}", std::process::id()));
         let _ = fs::remove_dir_all(&folder);
         folder
     }

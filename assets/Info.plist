@@ -3,11 +3,11 @@
 <plist version="1.0">
 <dict>
     <key>CFBundleName</key>
-    <string>Terminal ligera</string>
+    <string>Kanmuru</string>
     <key>CFBundleIdentifier</key>
-    <string>io.github.pedrozps.terminal</string>
+    <string>io.github.pedrozps.kanmuru</string>
     <key>CFBundleExecutable</key>
-    <string>terminal</string>
+    <string>kanmuru</string>
     <key>CFBundleIconFile</key>
     <string>icon</string>
     <key>CFBundlePackageType</key>

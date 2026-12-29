@@ -9,6 +9,7 @@ use iced::{Border, Center, Color, Element, Fill, Length};
 
 use crate::app::{App, Message, OVERLAY_INPUT, Overlay, Session, Target};
 use crate::keymap::Command;
+use crate::language::{tr, tr_format};
 use crate::palette::Palette;
 use crate::tabs::{Tab, Tabs};
 use crate::widgets::{LABEL_SIZE, RADIUS, icon_button, plain_input, surface, thin_scrollbar};
@@ -61,7 +62,7 @@ pub fn side_tabs<'a>(app: &'a App, tabs: &'a Tabs<Session>) -> Element<'a, Messa
     let palette = &app.appearance.palette;
     let color = palette.foreground();
     let title = container(
-        text("Pestañas")
+        text(tr("Pestañas", "Tabs"))
             .size(LABEL_SIZE)
             .color(color.scale_alpha(0.6)),
     )
@@ -213,8 +214,8 @@ fn status(tab: &Tab<Session>) -> Status<'_> {
 
 fn detail(tab: &Tab<Session>, status: &Status<'_>) -> String {
     match status {
-        Status::Attention => "pide tu atención".to_owned(),
-        Status::Running(program) => format!("en marcha: {program}"),
+        Status::Attention => tr("pide tu atención", "needs your attention").to_owned(),
+        Status::Running(program) => tr_format!("en marcha: {program}", "running: {program}"),
         Status::Idle => tab
             .focused()
             .and_then(|session| session.terminal.directory())

@@ -30,20 +30,24 @@ jobs:
         run: |
           cargo test --locked
           cargo build --release --locked
-          cp target/release/terminal assets/terminal.desktop assets/icon.svg package/
+          cp target/release/kanmuru assets/kanmuru.desktop assets/icon.svg package/
+          cargo install cargo-deb --locked
+          cargo deb --no-build --output .
       - if: runner.os == 'macOS'
         run: |
           rustup target add x86_64-apple-darwin aarch64-apple-darwin
           cargo test --locked
           cargo build --release --locked --target x86_64-apple-darwin --target aarch64-apple-darwin
-          lipo -create -output package/terminal target/*-apple-darwin/release/terminal
+          lipo -create -output package/kanmuru target/*-apple-darwin/release/kanmuru
           cp assets/Info.plist assets/icon.icns package/
           plutil -replace CFBundleShortVersionString -string "${GITHUB_REF_NAME#v}" package/Info.plist
-      - run: tar -czf "terminal-${{ matrix.asset }}.tar.gz" -C package .
+      - run: tar -czf "kanmuru-${{ matrix.asset }}.tar.gz" -C package .
       - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.asset }}
-          path: terminal-*.tar.gz
+          path: |
+            kanmuru-*.tar.gz
+            *.deb
 
   publish:
     needs: build
@@ -72,6 +76,6 @@ jobs:
       LC_ALL: en_US.UTF-8
     steps:
       - run: curl -fsSL "https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/install.sh" | sh
-      - run: test -x ~/.local/bin/terminal
+      - run: test -x ~/.local/bin/kanmuru
       - if: runner.os == 'macOS'
-        run: codesign --verify "$HOME/Applications/Terminal ligera.app"
+        run: codesign --verify "$HOME/Applications/Kanmuru.app"

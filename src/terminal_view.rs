@@ -24,6 +24,7 @@ use crate::commands::{self, CommandBlock};
 use crate::copy_button::CopyButton;
 use crate::input::{self, Edit};
 use crate::keymap::{self, Command, Shortcut};
+use crate::language::tr_format;
 use crate::links;
 use crate::mouse::{self as mouse_report, Action};
 use crate::palette::Palette;
@@ -1105,7 +1106,10 @@ fn draw_link_hint(renderer: &mut Renderer, link: &str, bounds: Rectangle, palett
         "Ctrl"
     };
     let label = cell_text(
-        format!("{key} + clic para abrir  {link}"),
+        tr_format!(
+            "{key} + clic para abrir  {link}",
+            "{key} + click to open  {link}"
+        ),
         Font::DEFAULT,
         LABEL_SIZE,
         HEIGHT,

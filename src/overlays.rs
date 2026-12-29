@@ -10,6 +10,7 @@ use iced::{Border, Center, Color, Element, Fill, Rectangle, Theme};
 use crate::actions::{self, Action};
 use crate::app::{App, Message, OVERLAY_INPUT, Overlay};
 use crate::backdrop;
+use crate::language::{tr, tr_format};
 use crate::palette::Palette;
 use crate::terminal::Results;
 use crate::widgets::{LABEL_SIZE, RADIUS, dialog_button, floating, icon_button, plain_input};
@@ -57,12 +58,12 @@ fn search<'a>(
     let count = if text_searched.is_empty() {
         String::new()
     } else if results.total == 0 {
-        "Sin resultados".to_owned()
+        tr("Sin resultados", "No results").to_owned()
     } else {
-        format!("{} de {}", results.position, results.total)
+        tr_format!("{} de {}", "{} of {}", results.position, results.total)
     };
     let content = row![
-        plain_input("Buscar", text_searched)
+        plain_input(tr("Buscar", "Find"), text_searched)
             .id(OVERLAY_INPUT)
             .on_input(Message::Search),
         text(count).size(LABEL_SIZE).color(color.scale_alpha(0.65)),
@@ -106,18 +107,21 @@ fn action_list<'a>(
         .map(|(index, action)| action_entry(index, action, index == selected, palette));
     let empty = found.is_empty().then(|| {
         container(
-            text("No hay ninguna acción así")
+            text(tr("No hay ninguna acción así", "No matching action"))
                 .size(LABEL_SIZE)
                 .color(color.scale_alpha(0.6)),
         )
         .padding([8, 12])
     });
     let content = column![
-        plain_input("¿Qué quieres hacer?", searched)
-            .id(OVERLAY_INPUT)
-            .size(15)
-            .padding([8, 12])
-            .on_input(Message::FindAction),
+        plain_input(
+            tr("¿Qué quieres hacer?", "What do you want to do?"),
+            searched
+        )
+        .id(OVERLAY_INPUT)
+        .size(15)
+        .padding([8, 12])
+        .on_input(Message::FindAction),
         container(space())
             .width(Fill)
             .height(1)
@@ -189,24 +193,27 @@ fn confirm_close<'a>(program: &str, palette: &Palette) -> Element<'a, Message> {
 
     let color = palette.foreground();
     let cancel = dialog_button(
-        "Cancelar",
+        tr("Cancelar", "Cancel"),
         "Esc",
         color.scale_alpha(0.08),
         color,
         Message::CloseOverlay,
     );
     let close = dialog_button(
-        "Cerrar",
+        tr("Cerrar", "Close"),
         "Enter",
         palette.accent(),
         palette.background(),
         Message::ConfirmClose,
     );
     let question = column![
-        text(format!("¿Cerrar y detener «{program}»?"))
-            .size(TITLE_SIZE)
-            .color(color),
-        text("Todavía está en marcha.")
+        text(tr_format!(
+            "¿Cerrar y detener «{program}»?",
+            "Close and stop “{program}”?"
+        ))
+        .size(TITLE_SIZE)
+        .color(color),
+        text(tr("Todavía está en marcha.", "It is still running."))
             .size(LABEL_SIZE)
             .color(color.scale_alpha(0.6)),
     ]

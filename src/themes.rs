@@ -2,6 +2,7 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
+use crate::language::tr;
 use crate::palette::Palette;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -86,7 +87,7 @@ impl fmt::Display for ThemeName {
             Self::Dracula => "Dracula",
             Self::TokyoNight => "Tokyo Night",
             Self::Catppuccin => "Catppuccin",
-            Self::Light => "Claro",
+            Self::Light => tr("Claro", "Light"),
         })
     }
 }

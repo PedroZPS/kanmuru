@@ -13,10 +13,11 @@ use crate::activity::{Activity, CHECK_DELAY};
 use crate::blur;
 use crate::config::{Config, FONT_SIZES, FontWeight, Setting};
 use crate::keymap::{self, Command, Zoom};
+use crate::language::{self, tr_format};
 use crate::links;
 use crate::menu;
 use crate::notifications;
-use crate::settings_panel::monospaced_fonts;
+use crate::settings_panel::{is_installed, monospaced_fonts};
 use crate::tabs::{Closed, Tab, Tabs};
 use crate::terminal::{Event, Launch, Results, Terminal, Update};
 use crate::terminal_view::Appearance;
@@ -139,6 +140,7 @@ pub enum Message {
 
 pub fn run() -> iced::Result {
     let (config, notice) = Config::load();
+    language::set(config.language);
     let blur = config.blur > 0.0;
     let decorations = config.system_title_bar || cfg!(target_os = "macos");
 
@@ -174,7 +176,7 @@ impl App {
         let mut app = Self {
             tabs: None,
             appearance: appearance(&config),
-            notice,
+            notice: notice.or_else(|| missing_font(&config)),
             overlay: None,
             settings: None,
             config,
@@ -198,7 +200,7 @@ impl App {
 
     fn title(&self) -> String {
         self.focused()
-            .map_or("Terminal", |session| &session.title)
+            .map_or("Kanmuru", |session| &session.title)
             .to_owned()
     }
 
@@ -308,7 +310,10 @@ impl App {
             Message::Accept(shift) => return self.accept(shift),
             Message::OpenLink(link) => {
                 if let Err(error) = links::open(&link) {
-                    self.notice = Some(format!("No se pudo abrir {link}: {error}"));
+                    self.notice = Some(tr_format!(
+                        "No se pudo abrir {link}: {error}",
+                        "Could not open {link}: {error}"
+                    ));
                 }
             }
             Message::DismissNotice => self.notice = None,
@@ -363,13 +368,16 @@ impl App {
     fn apply(&mut self, setting: Setting) -> Task<Message> {
         let had_title_bar = self.config.system_title_bar;
         if let Setting::FontFamily(family) = &setting {
-            self.appearance.font = font(family);
+            self.appearance.font = font(Some(family));
         }
         if let Setting::Cursor(cursor) = setting {
             self.with_tabs(|tabs| {
                 tabs.iter()
                     .for_each(|session| session.terminal.set_cursor(cursor));
             });
+        }
+        if let Setting::Language(language) = setting {
+            language::set(language);
         }
         if let Setting::Blur(radius) = setting {
             blur::set(radius);
@@ -391,7 +399,10 @@ impl App {
 
     fn save(&mut self, setting: &Setting) {
         if let Err(error) = setting.save() {
-            self.notice = Some(format!("No se pudo guardar la configuración: {error}"));
+            self.notice = Some(tr_format!(
+                "No se pudo guardar la configuración: {error}",
+                "Could not save the settings: {error}"
+            ));
         }
     }
 
@@ -525,7 +536,10 @@ impl App {
         match workspace {
             Ok(workspace) => self.open_workspace(workspace),
             Err(error) => {
-                self.notice = Some(format!("No se pudieron recuperar las pestañas: {error}"));
+                self.notice = Some(tr_format!(
+                    "No se pudieron recuperar las pestañas: {error}",
+                    "Could not restore the tabs: {error}"
+                ));
                 Task::none()
             }
         }
@@ -588,7 +602,10 @@ impl App {
         if let Some(memory) = &mut self.memory
             && let Err(error) = memory.save(workspace)
         {
-            self.notice = Some(format!("No se pudieron guardar las pestañas: {error}"));
+            self.notice = Some(tr_format!(
+                "No se pudieron guardar las pestañas: {error}",
+                "Could not save the tabs: {error}"
+            ));
         }
     }
 
@@ -609,7 +626,11 @@ impl App {
                 }
             }
             Update::Bell => {
-                let text = format!("{} pide tu atención", session.title);
+                let text = tr_format!(
+                    "{} pide tu atención",
+                    "{} needs your attention",
+                    session.title
+                );
                 self.alert(id, &text);
             }
             Update::Title(title) => session.title = title.unwrap_or_else(default_title),
@@ -631,7 +652,10 @@ impl App {
             session.activity.check(program, Instant::now())
         });
         if let Some(program) = ended {
-            self.alert(id, &format!("{program} ha terminado"));
+            self.alert(
+                id,
+                &tr_format!("{program} ha terminado", "{program} has finished"),
+            );
         }
     }
 
@@ -665,7 +689,10 @@ impl App {
         }
         session.last_alert = Some(Instant::now());
         if let Err(error) = notifications::send(text) {
-            self.notice = Some(format!("No se pudo mostrar un aviso: {error}"));
+            self.notice = Some(tr_format!(
+                "No se pudo mostrar un aviso: {error}",
+                "Could not show a notification: {error}"
+            ));
         }
     }
 
@@ -785,7 +812,10 @@ impl App {
                 Some((session, task))
             }
             Err(error) => {
-                self.notice = Some(format!("No se pudo abrir el shell: {error}"));
+                self.notice = Some(tr_format!(
+                    "No se pudo abrir el shell: {error}",
+                    "Could not start the shell: {error}"
+                ));
                 None
             }
         }
@@ -817,7 +847,7 @@ fn platform_settings() -> window::settings::PlatformSpecific {
 }
 
 fn default_title() -> String {
-    "Terminal".to_owned()
+    "Kanmuru".to_owned()
 }
 
 fn overlay_key(event: &iced::Event) -> Option<Message> {
@@ -904,9 +934,25 @@ fn with_window(action: impl Fn(window::Id) -> Task<Message> + Send + 'static) ->
     window::latest().and_then(action)
 }
 
-/// iced pide nombres `'static`: cada fuente elegida ocupa unos bytes hasta salir.
-fn font(family: &str) -> Font {
-    Font::with_name(family.to_owned().leak())
+/// Si falta la fuente elegida se usa la del sistema: iced pondría una en la que
+/// las letras no miden lo mismo.
+fn font(family: Option<&str>) -> Font {
+    family
+        .filter(|family| is_installed(family))
+        // iced pide nombres `'static`: cada fuente elegida ocupa unos bytes hasta salir.
+        .map_or(Font::MONOSPACE, |family| {
+            Font::with_name(family.to_owned().leak())
+        })
+}
+
+fn missing_font(config: &Config) -> Option<String> {
+    let family = config.font_family.as_deref()?;
+    (!is_installed(family)).then(|| {
+        tr_format!(
+            "La fuente «{family}» no está instalada; se usa la del sistema.",
+            "The font “{family}” is not installed; using the system one."
+        )
+    })
 }
 
 fn weight(weight: FontWeight) -> iced::font::Weight {
@@ -921,7 +967,7 @@ fn appearance(config: &Config) -> Appearance {
     Appearance {
         font: Font {
             weight: weight(config.font_weight),
-            ..config.font_family.as_deref().map_or(Font::MONOSPACE, font)
+            ..font(config.font_family.as_deref())
         },
         font_size: config.font_size,
         widgets: palette.widget_theme(),
@@ -932,6 +978,15 @@ fn appearance(config: &Config) -> Appearance {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_missing_font_is_reported_and_replaced() {
+        let mut missing = Config::default();
+        missing.apply(Setting::FontFamily("Una que no existe".to_owned()));
+        assert_eq!(font(missing.font_family.as_deref()), Font::MONOSPACE);
+        assert!(missing_font(&missing).is_some_and(|notice| notice.contains("Una que no existe")));
+        assert_eq!(missing_font(&Config::default()), None);
+    }
 
     #[test]
     fn opening_from_spotlight_starts_at_home() {

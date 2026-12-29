@@ -9,6 +9,7 @@ mod copy_button;
 mod files;
 mod input;
 mod keymap;
+mod language;
 mod links;
 mod menu;
 mod mouse;

@@ -1,153 +1,171 @@
-# Terminal
+# Kanmuru
 
-Terminal ligera para Linux (x86_64) y macOS 13+ (Intel y Apple Silicon). En macOS funciona, con
-[cosas pendientes](PLAN.md#falta-probar).
+[Español](README.es.md)
 
-## Instalar
+A lightweight terminal with tabs and split panes for Linux (x86_64) and macOS 13+ (Intel and Apple Silicon).
+
+![Tabs on the side and three panes](assets/screenshot.png)
+
+- **Small.** It draws text on the CPU: about 20 MB of memory with one idle tab (Linux, X11).
+- **Tabs and panes** that come back, with their folders, when you reopen it.
+- **Commands as blocks:** jump between them and copy the output of one.
+- **No AI, accounts, cloud or telemetry.**
+
+The interface is in Spanish if your system is, and in English otherwise; you can change it in the settings. On macOS it works, but it has been tested less, and on Apple Silicon only
+by automated tests.
+
+## Install
 
 ```
-curl -fsSL https://github.com/PedroZPS/terminal/releases/latest/download/install.sh | sh
+curl -fsSL https://github.com/PedroZPS/kanmuru/releases/latest/download/install.sh | sh
 ```
 
-Deja el programa en `~/.local/bin/terminal`; para actualizarlo, se repite.
+It installs to `~/.local/bin/kanmuru`. Run it again to update.
 
-En Linux también la añade al menú, y necesita glibc 2.35 o posterior (Ubuntu 22.04, Debian 12). En macOS
-crea «Terminal ligera» en `~/Applications`, para abrirla desde Spotlight o el Dock.
+On Linux it also adds a menu entry, and needs glibc 2.35 or later (Ubuntu 22.04, Debian 12). On macOS it
+creates `Kanmuru` in `~/Applications`, to open it from Spotlight or the Dock.
 
-Para publicar una versión: `git tag v0.1.0 && git push origin v0.1.0`.
+If you had it when it was called `terminal`, `install.sh` removes the old program, and your settings and tabs
+are copied the first time you open it. In your shell files, change `TERM_PROGRAM == terminal` to
+`TERM_PROGRAM == kanmuru`, and in zsh also save the files from [`assets`](assets) again.
 
-## Compilar
+## Build
 
 ```
 cargo run --release
 ```
 
-Para hacer un paquete `.deb`, con [cargo-deb](https://github.com/kornelski/cargo-deb):
+On Debian and Ubuntu you can also install the `.deb` from the
+[latest release](https://github.com/PedroZPS/kanmuru/releases/latest). To build it yourself, with
+[cargo-deb](https://github.com/kornelski/cargo-deb):
 
 ```
 cargo deb
-sudo apt install ./target/debian/terminal_*.deb
+sudo apt install ./target/debian/kanmuru_*.deb
 ```
 
-## Atajos
+To publish a version: `git tag v0.1.0 && git push origin v0.1.0`.
 
-| Acción | Linux | macOS |
+## Shortcuts
+
+| Action | Linux | macOS |
 |---|---|---|
-| Copiar | Seleccionar o `Ctrl+Shift+C` | Seleccionar o `Cmd+C` |
-| Pegar | `Ctrl+Shift+V` o botón central | `Cmd+V` |
-| Seleccionar lo que escribes | `Shift+flechas`; por palabras, `Ctrl+Shift+←/→` | `Shift+flechas`; por palabras, `Option+Shift+←/→`; hasta el borde, `Cmd+Shift+←/→` |
-| Seleccionar todo, cortar, deshacer | – | `Cmd+A`, `Cmd+X`, `Cmd+Z` |
-| Ir al principio o al final | `Inicio`, `Fin` | `Cmd+←/→` |
-| Borrar hasta el principio | `Ctrl+U` | `Cmd+Borrar` |
-| Pestaña nueva | `Ctrl+Shift+T` | `Cmd+T` |
-| Cambiar de pestaña | `Ctrl+Tab`, `Ctrl+Shift+Tab` | `Ctrl+Tab`, `Ctrl+Shift+Tab` |
-| Ir a una pestaña | `Alt+1` a `Alt+9` | `Cmd+1` a `Cmd+9` |
-| Mover la pestaña | Arrastrarla o `Ctrl+Shift+RePág/AvPág` | Igual |
-| Renombrar la pestaña | Doble clic | Doble clic |
-| Dividir a la derecha | `Ctrl+Shift+D` | `Cmd+D` |
-| Dividir abajo | `Ctrl+Shift+E` | `Cmd+Shift+D` |
-| Moverse entre paneles | `Alt+Shift+flechas` | `Cmd+Option+flechas` |
-| Ampliar el panel o volver | `Ctrl+Shift+Enter` | `Cmd+Shift+Enter` |
-| Cerrar la ventana | Botón `×` | `Cmd+Q` o su botón |
-| Cerrar panel | Su botón `×` o `Ctrl+Shift+W` | Su botón `×` o `Cmd+W` |
-| Comando anterior o siguiente | `Ctrl+Shift+↑/↓` | `Cmd+↑/↓` |
-| Copiar la salida de un comando | Botón «Copiar salida», al pasar el ratón | Igual |
-| Volver al final | Botón `↓`, o empezar a escribir | Igual |
-| Buscar | `Ctrl+Shift+F`; `Enter` y `Shift+Enter` para moverse | `Cmd+F`; igual |
-| Abrir enlace | `Ctrl` + clic | `Cmd` + clic |
-| Buscador de acciones | `Ctrl+Shift+P` | `Cmd+Shift+P` |
-| Configuración | `Ctrl+,` | `Cmd+,` |
-| Tamaño de letra | `Ctrl +`, `Ctrl -`, `Ctrl 0` | `Cmd +`, `Cmd -`, `Cmd 0` |
+| Copy | Select, or `Ctrl+Shift+C` | Select, or `Cmd+C` |
+| Paste | `Ctrl+Shift+V` or middle click | `Cmd+V` |
+| Select what you are typing | `Shift+arrows`; by word, `Ctrl+Shift+←/→` | `Shift+arrows`; by word, `Option+Shift+←/→`; to the edge, `Cmd+Shift+←/→` |
+| Select all, cut, undo | – | `Cmd+A`, `Cmd+X`, `Cmd+Z` |
+| Go to the start or end | `Home`, `End` | `Cmd+←/→` |
+| Delete to the start | `Ctrl+U` | `Cmd+Backspace` |
+| New tab | `Ctrl+Shift+T` | `Cmd+T` |
+| Switch tabs | `Ctrl+Tab`, `Ctrl+Shift+Tab` | `Ctrl+Tab`, `Ctrl+Shift+Tab` |
+| Go to a tab | `Alt+1` to `Alt+9` | `Cmd+1` to `Cmd+9` |
+| Move a tab | Drag it, or `Ctrl+Shift+PgUp/PgDn` | Same |
+| Rename a tab | Double click | Double click |
+| Split right | `Ctrl+Shift+D` | `Cmd+D` |
+| Split down | `Ctrl+Shift+E` | `Cmd+Shift+D` |
+| Move between panes | `Alt+Shift+arrows` | `Cmd+Option+arrows` |
+| Maximize a pane, or restore it | `Ctrl+Shift+Enter` | `Cmd+Shift+Enter` |
+| Close the window | `×` button | `Cmd+Q` or its button |
+| Close a pane | Its `×` button or `Ctrl+Shift+W` | Its `×` button or `Cmd+W` |
+| Previous or next command | `Ctrl+Shift+↑/↓` | `Cmd+↑/↓` |
+| Copy the output of a command | "Copy output" button, on hover | Same |
+| Back to the bottom | `↓` button, or start typing | Same |
+| Search | `Ctrl+Shift+F`; `Enter` and `Shift+Enter` to move | `Cmd+F`; same |
+| Open a link | `Ctrl` + click | `Cmd` + click |
+| Command palette | `Ctrl+Shift+P` | `Cmd+Shift+P` |
+| Settings | `Ctrl+,` | `Cmd+,` |
+| Font size | `Ctrl +`, `Ctrl -`, `Ctrl 0` | `Cmd +`, `Cmd -`, `Cmd 0` |
 
-Si un programa usa el ratón, `Shift` + arrastrar selecciona texto.
+If a program uses the mouse, `Shift` + drag selects text.
 
-## Avisos
+## Notifications
 
-Cada pestaña lleva un aro si tiene un programa en marcha. Si uno de más de 10 segundos termina, o
-alguno hace sonar la campana, se marca con `●` cuando no la estás viendo. Si la
-ventana está en segundo plano, también sale un aviso del escritorio.
+A tab shows a ring while a program is running in it. If one that took over 10 seconds ends, or any rings the
+bell, the tab is marked with `●` when you are not looking at it. If the window is in the background, you also
+get a desktop notification.
 
-Para que Claude Code avise, elige `terminal_bell` en `/config`, en el apartado de notificaciones.
+To get them from Claude Code, choose `terminal_bell` in `/config`, under notifications.
 
-## Al volver a abrirla
+## Reopening
 
-Recupera las pestañas, los paneles y sus carpetas, pero no los programas que hubiera en marcha.
-Empieza de cero si:
+It restores tabs, panes and their folders, but not the programs that were running. It starts fresh if:
 
-- se cerró la última pestaña, en vez de la ventana;
-- se abre desde una carpeta concreta, o ya hay otra ventana abierta.
+- you closed the last tab instead of the window;
+- you open it from a specific folder, or another window is already open.
 
-## Comandos separados
+## Separate commands
 
-Para dibujar una línea entre comandos, saltar de uno a otro y copiar su salida, la terminal busca dos
-marcas del prompt, que son enlaces especiales.
+To draw a line between commands, jump between them and copy their output, the terminal looks for two marks in
+the prompt, which are special links.
 
-En zsh, guarda [`assets/prompt.zsh`](assets/prompt.zsh) en `~/.config/terminal/` y añade al final de
+In zsh, save [`assets/prompt.zsh`](assets/prompt.zsh) to `~/.config/kanmuru/` and add this at the end of
 `~/.zshrc`:
 
 ```zsh
-[[ $TERM_PROGRAM == terminal ]] && source ~/.config/terminal/prompt.zsh
+[[ $TERM_PROGRAM == kanmuru ]] && source ~/.config/kanmuru/prompt.zsh
 ```
 
-En fish, dentro de `fish_prompt`:
+In fish, inside `fish_prompt`:
 
 ```fish
-printf '\e]8;;terminal:command\a \e]8;;\a\n'   # al empezar, en una fila propia
-printf '\e]8;;terminal:input\a❯\e]8;;\a '      # delante de donde se escribe
+printf '\e]8;;terminal:command\a \e]8;;\a\n'   # first, on a row of its own
+printf '\e]8;;terminal:input\a❯\e]8;;\a '      # right before where you type
 ```
 
-La primera puede acabar en `?líneas,código,milisegundos`, sobre el comando anterior: las líneas que
-ocupaba, su código de salida y lo que tardó. Con eso se señalan los que fallan o tardan.
+The first one can end in `?lines,code,milliseconds`, about the previous command: the lines it took, its exit
+code and its duration. This is used to point out commands that fail or take long.
 
-## Autocompletado
+## Autocompletion
 
-Lo pone el shell. fish lo trae de serie: elígelo con `shell` en la configuración. Para tener algo parecido
-en zsh, instala `zsh-autosuggestions` y `zsh-syntax-highlighting` (Homebrew, apt, dnf o pacman), guarda
-[`assets/completion.zsh`](assets/completion.zsh) en `~/.config/terminal/` y cárgalo en `~/.zshrc` después del prompt:
+It comes from the shell. fish has it built in: choose it with `shell` in the settings file. For something
+similar in zsh, install `zsh-autosuggestions` and `zsh-syntax-highlighting` (Homebrew, apt, dnf or pacman),
+save [`assets/completion.zsh`](assets/completion.zsh) to `~/.config/kanmuru/` and load it in `~/.zshrc` after
+the prompt:
 
 ```zsh
-[[ $TERM_PROGRAM == terminal ]] && source ~/.config/terminal/completion.zsh
+[[ $TERM_PROGRAM == kanmuru ]] && source ~/.config/kanmuru/completion.zsh
 ```
 
-## Editar lo que se escribe
+## Editing what you type
 
-Seleccionar con el teclado también depende del shell. En zsh, carga
-[`assets/editing.zsh`](assets/editing.zsh) igual que los anteriores, entre el prompt y el autocompletado.
+Selecting with the keyboard also depends on the shell. In zsh, load
+[`assets/editing.zsh`](assets/editing.zsh) like the others, between the prompt and autocompletion.
 
-## Configuración
+## Settings
 
-Con el botón `⚙` o `Ctrl+,` (`Cmd+,` en macOS). Los cambios se ven al momento y se guardan en
-`~/.config/terminal/config.toml`, que también se puede editar a mano: todo es opcional y se lee al
-arrancar.
+Use the `⚙` button or `Ctrl+,` (`Cmd+,` on macOS). Changes apply immediately and are saved to
+`~/.config/kanmuru/config.toml`, which you can also edit by hand: everything is optional and it is read at
+startup.
 
 ```toml
-theme = "dracula"         # dracula, tokyo-night, catppuccin, original o light
+language = "system"       # system, es or en
+theme = "dracula"         # dracula, tokyo-night, catppuccin, original or light
 opacity = 0.93
-blur = 40                 # de 0 a 80 en macOS; en KDE con Wayland, solo si hay o no, al arrancar
+blur = 40                 # 0 to 80 on macOS; on KDE Wayland, only on or off, at startup
 padding = 12
-cursor = "block"          # block, beam o underline
+cursor = "block"          # block, beam or underline
 system_title_bar = false
 notifications = true
 restore_tabs = true
-side_tabs = true          # false: arriba
+side_tabs = true          # false: on top
 font_family = "DejaVu Sans Mono"
 font_size = 14
-font_weight = "medium"    # medium o normal
+font_weight = "medium"    # medium or normal
 shell = "/usr/bin/fish"
 shell_args = []
 
-# Solo para cambiar colores del tema.
+# Only to change colors of the theme.
 [colors]
 foreground = "#d8d8d8"
 background = "#16181d"
 selection = "#3b4a66"
-# Negro, rojo, verde, amarillo, azul, magenta, cian y blanco; luego, los claros.
+# Black, red, green, yellow, blue, magenta, cyan and white; then the bright ones.
 ansi = [
   "#24272e", "#e06c75", "#98c379", "#e5c07b", "#61afef", "#c678dd", "#56b6c2", "#c8ccd4",
   "#6b7280", "#f0868e", "#b1d696", "#f2d399", "#82c4f8", "#d79be8", "#7accd6", "#ffffff",
 ]
 ```
 
-## Licencia
+## License
 
-[MIT](LICENSE). `vendor/iced_tiny_skia` conserva la suya.
+[MIT](LICENSE). `vendor/iced_tiny_skia` (MIT) and `vendor/softbuffer` (MIT or Apache-2.0) keep their own.

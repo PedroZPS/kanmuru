@@ -18,7 +18,7 @@
 # carpetas que otros usuarios pueden cambiar, en vez de preguntar al abrir.
 () {
     setopt local_options extended_glob
-    local cache=${XDG_CACHE_HOME:-$HOME/.cache}/terminal
+    local cache=${XDG_CACHE_HOME:-$HOME/.cache}/kanmuru
     mkdir -p $cache
     autoload -Uz compinit
     # Revisar todas las carpetas tarda medio segundo: basta con una vez al día.

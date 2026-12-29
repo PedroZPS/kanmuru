@@ -1,4 +1,4 @@
-# Terminal
+# Kanmuru
 
 Terminal ligera para Linux y macOS 13+, en Rust. El alcance y las fases están en `PLAN.md`.
 
@@ -30,4 +30,4 @@ cargo test
 ## Tests y documentación
 
 - Un test por comportamiento, con un nombre que lo describa. Cada fallo corregido lleva su test si se puede reproducir.
-- README corto: qué es, instalar, configurar, atajos. Se actualiza en el mismo cambio que lo deja viejo.
+- README corto: qué es, instalar, configurar, atajos. En inglés (`README.md`) y en español (`README.es.md`). Se actualiza en el mismo cambio que lo deja viejo.

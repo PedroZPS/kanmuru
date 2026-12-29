@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Kanmuru
+Comment=Terminal with tabs and panes
+Comment[es]=Terminal con pestañas y paneles
+Exec=kanmuru
+Icon=kanmuru
+Categories=System;TerminalEmulator;
+Keywords=shell;console;command;
+Keywords[es]=shell;consola;comandos;
+StartupWMClass=kanmuru
