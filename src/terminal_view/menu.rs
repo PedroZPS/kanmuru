@@ -208,4 +208,31 @@ mod tests {
         let narrow = Place::new(&menu(3), 3, 0, (6, 24)).unwrap();
         assert_eq!((narrow.column, narrow.columns, narrow.label), (0, 6, 4));
     }
+
+    #[test]
+    fn a_long_text_is_cut_without_splitting_a_wide_letter() {
+        let style = Style {
+            foreground: Color::WHITE,
+            background: None,
+            font: iced::Font::MONOSPACE,
+            underline: None,
+            strikeout: false,
+        };
+        let shown = |text, columns| {
+            let runs = runs(text, 0, 3, columns, style);
+            let cells = runs.iter().map(|run| (run.column, run.columns)).collect();
+            let text: String = runs.into_iter().map(|run| run.text).collect();
+            (text, cells)
+        };
+        let cells = |cells: &[(usize, usize)]| cells.to_vec();
+        assert_eq!(
+            shown("a日b", 4),
+            ("a日b".to_owned(), cells(&[(3, 1), (4, 2), (6, 1)]))
+        );
+        assert_eq!(
+            shown("a日b", 3),
+            ("a…".to_owned(), cells(&[(3, 1), (4, 1)]))
+        );
+        assert_eq!(shown("ab", 0), (String::new(), Vec::new()));
+    }
 }

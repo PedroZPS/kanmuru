@@ -296,8 +296,8 @@ const BRANCHES: [(&str, &str); 10] = [
     ("main", "rama local"),
     ("editor-fase-4", "rama local"),
     (
-        "ñandú/日本",
-        "con letras anchas y una nota tan larga que no cabe entera en el menú",
+        "ñandú/áé",
+        "con una nota tan larga que no cabe entera en el menú, ni de lejos, por ancho que sea",
     ),
     (
         "una-rama-con-un-nombre-que-no-cabe-en-la-columna",
