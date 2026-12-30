@@ -878,13 +878,15 @@ impl App {
         if !self.config.shell_integration {
             return Vec::new();
         }
-        integration::prepare(self.config.shell.as_deref()).unwrap_or_else(|error| {
-            self.notice = Some(tr_format!(
-                "No se pudieron preparar el prompt y el autocompletado: {error}",
-                "Could not set up the prompt and autocompletion: {error}"
-            ));
-            Vec::new()
-        })
+        integration::prepare(self.config.shell.as_deref(), &self.config.shell_args).unwrap_or_else(
+            |error| {
+                self.notice = Some(tr_format!(
+                    "No se pudieron preparar el prompt y el autocompletado: {error}",
+                    "Could not set up the prompt and autocompletion: {error}"
+                ));
+                Vec::new()
+            },
+        )
     }
 
     fn start(&mut self, directory: Option<PathBuf>) -> Option<(Session, Task<Message>)> {

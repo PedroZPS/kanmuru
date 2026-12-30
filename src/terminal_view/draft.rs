@@ -2,6 +2,7 @@
 
 use alacritty_terminal::grid::Dimensions;
 use alacritty_terminal::vte::ansi::{Color as AnsiColor, CursorShape, NamedColor};
+use unicode_width::UnicodeWidthStr;
 
 use super::{Appearance, Cursor, Pointer, Run, Style, shape_in};
 use crate::commands;
@@ -16,6 +17,8 @@ pub struct Draft {
     /// sabe que ocupa más de una.
     pub lift: i32,
     indent: usize,
+    /// Si lo escrito llega a lo que el prompt pone a la derecha, eso no se ve.
+    pub hides_right: bool,
 }
 
 impl Draft {
@@ -24,11 +27,12 @@ impl Draft {
         if !terminal.is_editing() {
             return None;
         }
-        let (origin, columns, lines, offset) = terminal.with_term(|term| {
+        let (origin, right, columns, lines, offset) = terminal.with_term(|term| {
             let grid = term.grid();
             let lines = term.screen_lines() as i32;
             (
                 commands::writing_from(term),
+                commands::right_prompt(term),
                 term.columns(),
                 lines,
                 grid.display_offset() as i32,
@@ -37,6 +41,11 @@ impl Draft {
         let editor = terminal.editor();
         let indent = origin.column.0;
         let layout = Layout::new(editor.text(), editor.cursor(), indent, columns);
+        let written = terminal.suggestion().map_or(0, |rest| rest.width());
+        let hides_right = right.is_some_and(|right| {
+            let end = layout.cursor.1 + written;
+            layout.rows > 1 || end + 1 >= right.0
+        });
         let lift = if offset == 0 {
             lift(&layout, origin.line.0, lines)
         } else {
@@ -47,6 +56,7 @@ impl Draft {
             top: origin.line.0 + offset - lift,
             lift,
             indent,
+            hides_right,
         })
     }
 
@@ -241,6 +251,26 @@ fn lift(layout: &Layout, top: i32, lines: i32) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::editor::Action;
+    use crate::history;
+
+    #[test]
+    fn the_right_side_of_the_prompt_leaves_room_for_what_is_written() {
+        let mut terminal = Terminal::showing(
+            "\x1b[?2004h\x1b]8;;terminal:input?prompt=1-1\x07$ \x1b]8;;\x07\
+             \x1b7\x1b[21G\x1b]8;;terminal:right\x0712:30\x1b]8;;\x07\x1b8",
+        );
+        terminal.use_history(&history::Shared::default());
+        let hides = |length: usize| {
+            terminal.edit_draft(|editor| {
+                editor.apply(Action::Clear);
+                editor.apply(Action::Insert("a".repeat(length)));
+            });
+            Draft::new(&terminal).unwrap().hides_right
+        };
+        assert!(!hides(0) && !hides(16));
+        assert!(hides(17) && hides(40));
+    }
 
     #[test]
     fn the_screen_goes_up_only_what_is_needed() {

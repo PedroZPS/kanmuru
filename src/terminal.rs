@@ -24,7 +24,7 @@ use crate::editor::completion::{self, Candidate, Menu};
 use crate::editor::highlight::{self, Kind, Span, highlight};
 use crate::editor::{self, Action, Editor, Motion};
 use crate::history::{self, Walk};
-use crate::input::{self, Edit};
+use crate::input;
 use crate::links;
 use crate::palette::Palette;
 use crate::shell::Shell;
@@ -322,8 +322,11 @@ impl Terminal {
 
     /// Comando que ocupa una línea. A pantalla completa, como en vim, no hay.
     pub fn command_at(&self, line: Line) -> Option<CommandBlock> {
+        let lines = self.submitted_lines.borrow();
+        let known = |prompt: &str| lines.get(prompt).copied();
         self.with_term(|term| {
-            (!term.mode().contains(TermMode::ALT_SCREEN)).then(|| commands::block_at(term, line))?
+            let is_full_screen = term.mode().contains(TermMode::ALT_SCREEN);
+            (!is_full_screen).then(|| commands::block_at(term, line, known))?
         })
     }
 
@@ -757,7 +760,7 @@ impl Terminal {
         let known = |prompt: &str| lines.get(prompt).copied();
         let written = self.with_term(|term| commands::written_in_view(term, known));
         let names = self.names.borrow();
-        let mut colored = Vec::new();
+        let mut colored: Vec<(Point, Point, Option<Kind>)> = Vec::new();
         for command in written {
             let mut spans = highlight(&command.text, &Past(&names))
                 .into_iter()
@@ -769,7 +772,8 @@ impl Terminal {
                     .filter(|(range, _)| range.contains(&position))
                     .map(|(_, kind)| *kind);
                 match colored.last_mut() {
-                    Some((_, end, last)) if *last == kind => *end = point,
+                    // Entre una fila y otra puede haber un prompt, que tiene sus colores.
+                    Some((_, end, last)) if *last == kind && end.line == point.line => *end = point,
                     _ => colored.push((point, point, kind)),
                 }
             }
@@ -843,13 +847,6 @@ impl Terminal {
         self.type_input(bytes);
 
         self.unrecorded.set(!line.starts_with(' '));
-    }
-
-    /// Edita la línea que se escribe, si el shell sabe hacerlo.
-    pub fn edit(&self, edit: Edit) {
-        if self.with_term(commands::accepts_edits) && self.running_program().is_none() {
-            self.type_input(input::encode_edit(edit));
-        }
     }
 
     pub fn paste(&self, text: &str) {
@@ -1038,6 +1035,30 @@ mod tests {
         assert!(reason.is_some());
         let (_, reason) = Terminal::spawn_or_default(launch("/bin/sh")).unwrap();
         assert!(reason.is_none());
+    }
+
+    #[test]
+    fn the_color_of_a_command_does_not_reach_the_next_prompt() {
+        let prompt = |id: u8| {
+            format!(
+                "\x1b]8;;terminal:command?1,0,5\x07 \x1b]8;;\x07\r\n~/demo\r\n\
+                 \x1b]8;;terminal:input?prompt=1-{id}\x07$ \x1b]8;;\x07"
+            )
+        };
+        let mut terminal = terminal(&format!(
+            "{}uno\r\n{}dos\r\n{}",
+            prompt(1),
+            prompt(2),
+            prompt(3)
+        ));
+        terminal.use_history(&history::Shared::default());
+        let place = |point: Point| (point.line.0, point.column.0);
+        let colored: Vec<_> = terminal
+            .written_colors()
+            .into_iter()
+            .map(|(start, end, _)| (place(start), place(end)))
+            .collect();
+        assert_eq!(colored, [((2, 2), (2, 4)), ((5, 2), (5, 4))]);
     }
 
     #[test]

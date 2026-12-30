@@ -45,7 +45,8 @@ sudo apt install ./target/debian/kanmuru_*.deb
 | Copiar | Seleccionar o `Ctrl+Shift+C` | Seleccionar o `Cmd+C` |
 | Pegar | `Ctrl+Shift+V` o botón central | `Cmd+V` |
 | Seleccionar lo que escribes | `Shift+flechas`; por palabras, `Ctrl+Shift+←/→` | `Shift+flechas`; por palabras, `Option+Shift+←/→`; hasta el borde, `Cmd+Shift+←/→` |
-| Seleccionar todo, cortar, deshacer | – | `Cmd+A`, `Cmd+X`, `Cmd+Z` |
+| Seleccionar todo, deshacer | `Ctrl+Shift+A`, `Ctrl+Z` | `Cmd+A`, `Cmd+Z` |
+| Cortar | – | `Cmd+X` |
 | Ir al principio o al final | `Inicio`, `Fin` | `Cmd+←/→` |
 | Borrar hasta el principio | `Ctrl+U` | `Cmd+Borrar` |
 | Pestaña nueva | `Ctrl+Shift+T` | `Cmd+T` |
@@ -86,37 +87,27 @@ Empieza de cero si:
 - se cerró la última pestaña, en vez de la ventana;
 - se abre desde una carpeta concreta, o ya hay otra ventana abierta.
 
-## Prompt y autocompletado
+## Escribir comandos
 
-En zsh y fish, Kanmuru añade lo suyo sin tocar tus archivos, y solo dentro de ella:
+Los comandos se escriben en un editor propio de Kanmuru, igual en zsh, fish y bash 5.1 o posterior:
 
-- un prompt que separa los comandos con una línea, deja saltar de uno a otro y copiar su salida, y señala los
-  que fallan o tardan. Si ya tienes un prompt propio, se queda el tuyo;
-- en zsh, seleccionar con el teclado lo que se escribe y un autocompletado parecido al de fish. Las sugerencias
-  en gris y los colores necesitan `zsh-autosuggestions` y `zsh-syntax-highlighting` (Homebrew, apt, dnf o pacman).
+- **Editar.** Un clic coloca el cursor, se selecciona con el ratón o con `Shift`, `Ctrl+Z` (`Cmd+Z`) deshace y
+  `Shift+Enter` añade una línea.
+- **Historial**, común a todas las ventanas y shells; empieza con una copia del de ellos. `↑` recorre los comandos
+  que empiezan como el tuyo, `→` acepta la sugerencia en gris (`Alt+→`, una palabra) y `Ctrl+R` busca. Con un
+  espacio delante, un comando no se guarda.
+- **`Tab`** termina la palabra o abre un menú, que se reduce al escribir: `Tab` o las flechas lo recorren, `Enter`
+  o un clic elige y `Esc` lo cierra.
+- **Colores.** Los comandos que no existen salen en rojo, y las rutas que existen, subrayadas.
 
-Con `editor = true`, todavía en pruebas, los comandos se escriben en un editor propio, igual en los dos shells:
-un clic coloca el cursor, se selecciona con el ratón o con `Shift`, `Ctrl+Z` (`Cmd+Z`) deshace y `Shift+Enter`
-añade una línea. Su historial es común a todas las ventanas y shells, y empieza con una copia del de ellos: `↑`
-recorre los comandos que empiezan como el tuyo, `→` acepta la sugerencia en gris (`Alt+→`, una palabra) y
-`Ctrl+R` busca. Con un espacio delante, un comando no se guarda. `Tab` termina la palabra o abre un menú,
-que se reduce al escribir: `Tab` o las flechas lo recorren, `Enter` o un clic elige y `Esc` lo cierra. Los
-comandos llevan los mismos colores en todos los shells, en rojo si no existen, y las rutas que existen van
-subrayadas. Necesita el prompt de Kanmuru.
+Una línea separa cada comando del siguiente y señala los que fallan o tardan. Si tienes un prompt propio, como
+starship, powerlevel10k u oh-my-zsh, se queda el tuyo; si no, se usa el de Kanmuru.
 
-`shell_integration = false` quita el prompt y el autocompletado. Si en `~/.zshrc` cargabas `prompt.zsh`,
-`editing.zsh` o `completion.zsh`, quita esa línea.
-
-Para tener la separación de comandos con tu propio prompt, escribe en él estas dos marcas, que son enlaces
-especiales. En fish, dentro de `fish_prompt`:
-
-```fish
-printf '\e]8;;terminal:command\a \e]8;;\a\n'   # al empezar, en una fila propia
-printf '\e]8;;terminal:input\a❯\e]8;;\a '      # delante de donde se escribe
-```
-
-La primera puede acabar en `?líneas,código,milisegundos`, sobre el comando anterior: las líneas que
-ocupaba, su código de salida y lo que tardó.
+No se tocan tus archivos, y fuera de Kanmuru no cambia nada. La línea sigue siendo la del shell dentro de otros
+programas, en SSH y tmux, con las teclas de vi y en el bash que trae macOS, que es demasiado antiguo: con
+`brew install bash` tienes uno nuevo. Para escribir siempre en la del shell, `editor = false`; con `shell_integration = false` se
+quitan también el prompt y la separación entre comandos. Si en `~/.zshrc` cargabas `prompt.zsh`, `editing.zsh` o
+`completion.zsh`, quita esa línea.
 
 ## Configuración
 
@@ -140,8 +131,8 @@ font_size = 14
 font_weight = "medium"    # medium o normal
 shell = "/usr/bin/fish"
 shell_args = []
-shell_integration = true  # prompt y autocompletado propios, en zsh y fish
-editor = false            # en pruebas: editor propio para escribir los comandos
+shell_integration = true  # prompt y separación entre comandos
+editor = true             # false: escribir en la línea del shell
 
 # Solo para cambiar colores del tema.
 [colors]

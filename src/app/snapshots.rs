@@ -30,12 +30,12 @@ const SYSTEM: &str = if cfg!(target_os = "macos") {
 
 const COMMANDS: &str = "\x1b]8;;terminal:command\x07 \x1b]8;;\x07\r\n\
     \x1b[34m~/demo\x1b[39m \x1b[35mmain\x1b[39m\r\n\
-    \x1b]8;;terminal:input\x07\x1b[32m❯\x1b[39m\x1b]8;;\x07 \x1b[34mgit\x1b[39m \x1b[36mstatus\x1b[39m\r\n\
+    \x1b]8;;terminal:input\x07\x1b[32m❯\x1b[39m \x1b]8;;\x07\x1b[34mgit\x1b[39m \x1b[36mstatus\x1b[39m\r\n\
     \x1b[31m M\x1b[39m README.md\r\n\
     \x1b[1mnegrita\x1b[0m \x1b[3mcursiva\x1b[0m \x1b[4msubrayado\x1b[0m \x1b[7minverso\x1b[0m\r\n\
     \x1b]8;;terminal:command?1,1,12000\x07 \x1b]8;;\x07\r\n\
     \x1b[34m~/demo\x1b[39m \x1b[35mmain\x1b[39m\r\n\
-    \x1b]8;;terminal:input\x07\x1b[32m❯\x1b[39m\x1b]8;;\x07 ";
+    \x1b]8;;terminal:input\x07\x1b[32m❯\x1b[39m \x1b]8;;\x07";
 
 const COLORS: &str = "\x1b[31mrojo \x1b[32mverde \x1b[33mamarillo\r\n\
     \x1b[34mazul \x1b[35mmagenta \x1b[36mcian\r\n\

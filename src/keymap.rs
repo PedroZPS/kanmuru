@@ -2,8 +2,6 @@ use iced::keyboard::key::Named;
 use iced::keyboard::{Key, Modifiers};
 use iced::widget::pane_grid::{Axis, Direction};
 
-use crate::input::Edit;
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Shortcut {
     Copy,
@@ -11,6 +9,16 @@ pub enum Shortcut {
     /// Sobre la línea que se escribe.
     Edit(Edit),
     Workspace(Command),
+}
+
+/// Órdenes sobre el comando que se escribe en el editor propio.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Edit {
+    SelectAll,
+    Copy,
+    Cut,
+    Undo,
+    Redo,
 }
 
 /// Órdenes sobre las pestañas y los paneles.

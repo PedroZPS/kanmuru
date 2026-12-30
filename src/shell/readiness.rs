@@ -2,12 +2,15 @@
 //! equivocara, se quedaría con lo que es para otro programa, como una contraseña:
 //! aquí se comprueba con shells y programas de verdad.
 
+use std::collections::HashSet;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::process::Command;
 use std::thread;
 
 use alacritty_terminal::event::WindowSize;
+use alacritty_terminal::grid::Dimensions;
+use alacritty_terminal::index::Line;
 use alacritty_terminal::term::cell::{Cell, Flags};
 
 use super::integration::tests::{Home, Opened, QUIET};
@@ -18,13 +21,20 @@ use crate::editor::{Action, Motion};
 const SETTLE: u64 = 400;
 
 fn open(shell: &str, name: &str) -> Option<(Home, Opened)> {
+    open_with(shell, name, "")
+}
+
+/// Con un archivo de configuración del usuario.
+fn open_with(shell: &str, name: &str, settings: &str) -> Option<(Home, Opened)> {
     if shell == "bash" && !bash_is_supported() {
         eprintln!("bash es anterior a la 5.1: no se prueba");
         return None;
     }
     let home = Home::new(&format!("{name}-{shell}"));
     home.write(".zshenv", QUIET);
-    home.write(".zshrc", "");
+    for file in [".zshrc", ".bashrc", "fish/config.fish"] {
+        home.write(file, settings);
+    }
     let mut opened = home.open(shell)?;
     ready(&mut opened, "al abrir");
     Some((home, opened))
@@ -336,6 +346,88 @@ fn tells_what_was_run_in_its_line(shell: &str) {
     );
 }
 
+/// Uno propio, que cambia cada vez, ocupa varias filas y pone algo a la derecha.
+fn works_with_the_prompt_of_the_user(shell: &str) {
+    let settings = match shell {
+        "fish" => {
+            "function fish_prompt; printf '\\narriba\\n(%s) $ ' $status; end; \
+             function fish_right_prompt; echo derecha; end"
+        }
+        "zsh" => {
+            "propio() { PROMPT=$'\\narriba\\n(%?) $ ' RPROMPT=derecha }; \
+             precmd_functions+=(propio)"
+        }
+        // Lo que escribe un programa: bash no sabe cuántas filas ocupará.
+        _ => {
+            "propio() { printf '\\narriba\\n(%s) $ ' \"$1\"; }; \
+             PROMPT_COMMAND='PS1=\"\\$(propio \\$?)\"'"
+        }
+    };
+    let Some((_home, mut opened)) = open_with(shell, "own-prompt", settings) else {
+        return;
+    };
+    assert!(submit(&opened, "echo uno\necho dos"));
+    ready(&mut opened, "tras dos líneas");
+    let screen = opened.terminal.screen_text();
+    assert!(
+        screen.contains("(0) $ echo uno") && !screen.contains('❯'),
+        "{screen}"
+    );
+    // Su fila vacía ya separa los comandos.
+    assert!(!screen.contains("\n\n\n\narriba"), "{screen}");
+    let outputs: HashSet<_> = opened
+        .terminal
+        .with_term(|term| {
+            (0..term.screen_lines() as i32)
+                .map(Line)
+                .collect::<Vec<_>>()
+        })
+        .into_iter()
+        .filter_map(|line| opened.terminal.command_at(line))
+        .map(|block| opened.terminal.output_of(block))
+        .collect();
+    assert_eq!(outputs, HashSet::from(["uno\ndos".to_owned()]), "{screen}");
+
+    assert!(submit(&opened, "false"));
+    ready(&mut opened, "tras un fallo");
+    let screen = opened.terminal.screen_text();
+    assert!(screen.contains("(1) $"), "{screen}");
+
+    write(&opened, "ls /usr/loc");
+    assert!(opened.terminal.complete());
+    opened.wait("no contesta", |terminal| !terminal.is_asking());
+    opened.rest(100);
+    assert_eq!(opened.terminal.editor().text(), "ls /usr/local/");
+    assert!(opened.terminal.is_editing(), "después de completar");
+    opened
+        .terminal
+        .edit_draft(|editor| editor.apply(Action::Clear));
+    opened.terminal.type_input(vec![0x0c]);
+    opened.rest(SETTLE);
+    ready(&mut opened, "al borrar la pantalla");
+}
+
+/// Kanmuru aún no edita como vi: se deja la línea al shell, sin perder nada.
+fn leaves_vi_to_the_shell(shell: &str) {
+    let setting = match shell {
+        "fish" => "fish_vi_key_bindings",
+        "zsh" => "bindkey -v",
+        _ => "set -o vi",
+    };
+    let Some((_home, mut opened)) = open(shell, "vi") else {
+        return;
+    };
+    assert!(submit(&opened, setting));
+    opened.rest(SETTLE);
+    never_ready(&mut opened, "en modo vi");
+    opened.terminal.type_input(b"echo uno; echo dos".to_vec());
+    opened.rest(100);
+    opened.terminal.type_input(b"\r".to_vec());
+    opened.wait("no se ejecuta", |terminal| {
+        terminal.screen_text().contains("\nuno\ndos")
+    });
+}
+
 /// Mientras se escribe, el shell puede borrar la pantalla o cambiar de tamaño, y
 /// un programa de fondo escribir encima.
 fn keeps_what_is_being_written(shell: &str) {
@@ -470,6 +562,16 @@ macro_rules! for_shell {
             #[test]
             fn completes_words() {
                 super::completes_words($shell);
+            }
+
+            #[test]
+            fn works_with_the_prompt_of_the_user() {
+                super::works_with_the_prompt_of_the_user($shell);
+            }
+
+            #[test]
+            fn leaves_vi_to_the_shell() {
+                super::leaves_vi_to_the_shell($shell);
             }
 
             #[test]

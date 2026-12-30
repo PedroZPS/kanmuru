@@ -15,12 +15,11 @@ use alacritty_terminal::term::{Term, TermMode};
 /// anterior: las líneas que ocupaba, su código de salida y los milisegundos que
 /// ha tardado, más el propio comando con `%XX`. Si no se ejecutó nada, faltan.
 const START: &str = "terminal:command";
-/// Fila en la que se escribe el comando. Puede acabar en `?edit&prompt=ID`: `edit`,
-/// si el shell entiende las teclas de `input::encode_edit`; `prompt`, para
-/// distinguir cada prompt del anterior.
+/// Todo el prompt, hasta donde se escribe el comando. Puede acabar en `?prompt=ID`,
+/// para distinguir cada uno del anterior: si falta, la línea la lleva el shell.
 const INPUT: &str = "terminal:input";
-/// Lo que ocupa `❯ `.
-const PROMPT_WIDTH: usize = 2;
+/// Lo que algunos prompts ponen a la derecha, en la fila en la que se escribe.
+const RIGHT: &str = "terminal:right";
 
 /// Un comando y lo que ha mostrado.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -107,12 +106,6 @@ pub fn starts_at(cell: &Cell) -> bool {
     mark(cell).is_some_and(|mark| matches!(mark, Mark::Start { .. }))
 }
 
-/// Si se está escribiendo un comando en un shell que entiende las teclas de
-/// edición. No distingue si hay un programa en marcha.
-pub fn accepts_edits<T>(term: &Term<T>) -> bool {
-    matches!(last_mark(term), Some(Mark::Input { edits: true, .. }))
-}
-
 /// Comando que se ejecutó antes del último prompt, si el shell lo cuenta.
 ///
 /// Es de fiar aunque un programa imite las marcas: la última es la del prompt.
@@ -137,7 +130,7 @@ fn decode(text: &str) -> Option<String> {
 /// Identificador del último prompt, aunque ya se haya usado.
 pub fn last_prompt<T>(term: &Term<T>) -> Option<String> {
     match last_mark(term)? {
-        Mark::Input { prompt, .. } => prompt,
+        Mark::Input { prompt } => prompt,
         Mark::Start { .. } => None,
     }
 }
@@ -147,9 +140,31 @@ pub fn last_prompt<T>(term: &Term<T>) -> Option<String> {
 pub fn writing_from<T>(term: &Term<T>) -> Point {
     let mut point = term.grid().cursor.point;
     if let Some(Mark::Input { .. }) = mark(first_cell(term, point.line)) {
-        point.column = Column(PROMPT_WIDTH.min(term.columns() - 1));
+        point.column = end_of_prompt(term, point.line);
     }
     point
+}
+
+/// Columna en la que empieza lo que el prompt pone a la derecha, en la fila del cursor.
+pub fn right_prompt<T>(term: &Term<T>) -> Option<Column> {
+    let line = term.grid().cursor.point.line;
+    (0..term.columns())
+        .map(Column)
+        .find(|column| is_right_prompt(&term.grid()[line][*column]))
+}
+
+pub fn is_right_prompt(cell: &Cell) -> bool {
+    cell.hyperlink().is_some_and(|link| link.uri() == RIGHT)
+}
+
+/// Columna en la que se empieza a escribir, en la última fila de un prompt.
+fn end_of_prompt<T>(term: &Term<T>, line: Line) -> Column {
+    let row = &term.grid()[line];
+    let end = (0..term.columns())
+        .rev()
+        .find(|column| matches!(mark(&row[Column(*column)]), Some(Mark::Input { .. })))
+        .map_or(0, |last| last + 1);
+    Column(end.min(term.columns() - 1))
 }
 
 /// Identificador del prompt en el que está el cursor, si el shell espera un
@@ -165,8 +180,8 @@ pub fn empty_prompt<T>(term: &Term<T>) -> Option<String> {
     }
     let cursor = term.grid().cursor.point;
     match mark(first_cell(term, cursor.line))? {
-        Mark::Input { prompt, .. }
-            if cursor.column == Column(PROMPT_WIDTH) && is_blank_from(term, cursor) =>
+        Mark::Input { prompt }
+            if cursor.column == end_of_prompt(term, cursor.line) && is_blank_from(term, cursor) =>
         {
             prompt
         }
@@ -182,14 +197,18 @@ pub fn is_private<T>(term: &Term<T>) -> bool {
         .rev()
         .map(Line)
         .find(|line| mark(first_cell(term, *line)).is_some());
-    input.is_some_and(|line| term.grid()[line][Column(PROMPT_WIDTH)].c == ' ')
+    input.is_some_and(|line| term.grid()[line][end_of_prompt(term, line)].c == ' ')
 }
 
 /// Con `Inicio`, el cursor también está justo detrás del prompt, pero la línea
 /// no está vacía.
 fn is_blank_from<T>(term: &Term<T>, start: Point) -> bool {
-    let end = Point::new(term.bottommost_line(), term.last_column());
-    term.bounds_to_string(start, end).trim().is_empty()
+    let below = (start.line.0 + 1..=term.bottommost_line().0).map(Line);
+    let is_empty = |cell: &Cell| matches!(cell.c, ' ' | '\t') || is_right_prompt(cell);
+    let rest = (start.column.0..term.columns()).map(Column);
+    let row = &term.grid()[start.line];
+    rest.map(|column| &row[column]).all(is_empty)
+        && below.into_iter().all(|line| is_blank(term, line))
 }
 
 fn last_mark<T>(term: &Term<T>) -> Option<Mark> {
@@ -200,7 +219,11 @@ fn last_mark<T>(term: &Term<T>) -> Option<Mark> {
 }
 
 /// El comando que ocupa una línea, si ha mostrado algo.
-pub fn block_at<T>(term: &Term<T>, line: Line) -> Option<CommandBlock> {
+pub fn block_at<T>(
+    term: &Term<T>,
+    line: Line,
+    known: impl Fn(&str) -> Option<usize>,
+) -> Option<CommandBlock> {
     let start = (term.topmost_line().0..=line.0)
         .rev()
         .map(Line)
@@ -214,9 +237,10 @@ pub fn block_at<T>(term: &Term<T>, line: Line) -> Option<CommandBlock> {
         None => (term.bottommost_line(), 1),
     };
 
-    let input = lines_after(term, start)
-        .take_while(|line| *line <= end)
-        .find(|line| matches!(mark(first_cell(term, *line)), Some(Mark::Input { .. })))?;
+    let (input, prompt) = last_row_of_prompt(term, start, end)?;
+    let command_lines = prompt
+        .and_then(|prompt| known(&prompt))
+        .unwrap_or(command_lines);
     let first = (0..command_lines).fold(input, |line, _| end_of_paragraph(term, line) + 1);
     let last = (first.0..=end.0)
         .rev()
@@ -226,6 +250,20 @@ pub fn block_at<T>(term: &Term<T>, line: Line) -> Option<CommandBlock> {
         start,
         output: (first, last),
     })
+}
+
+/// La fila en la que se escribe, y el identificador del prompt. Uno propio del
+/// usuario puede ocupar varias, y alguna puede estar vacía.
+fn last_row_of_prompt<T>(term: &Term<T>, start: Line, end: Line) -> Option<(Line, Option<String>)> {
+    let mut rows = lines_after(term, start)
+        .take_while(|line| *line <= end)
+        .filter_map(|line| match mark(first_cell(term, line))? {
+            Mark::Input { prompt } => Some((line, prompt)),
+            Mark::Start { .. } => None,
+        });
+    let first = rows.next()?;
+    let same = rows.take_while(|(_, prompt)| *prompt == first.1).last();
+    Some(same.unwrap_or(first))
 }
 
 /// Un comando tal como se ve, y la celda de cada letra.
@@ -245,11 +283,14 @@ pub fn written_in_view<T>(term: &Term<T>, known: impl Fn(&str) -> Option<usize>)
     // Uno de varias líneas puede empezar por encima.
     let first = nearest(term, top, true).unwrap_or(top);
     let mut input = None;
+    let mut last = None;
     let mut found = Vec::new();
     for line in (first.0..=term.bottommost_line().0).map(Line) {
         match mark(first_cell(term, line)) {
-            Some(Mark::Input { prompt, .. }) if line <= bottom => {
-                input = prompt.map(|prompt| (line, known(&prompt)));
+            // Cuenta la última fila del prompt, aunque ya no se vea.
+            Some(Mark::Input { prompt }) if line <= bottom || prompt == last => {
+                input = prompt.as_deref().map(|prompt| (line, known(prompt)));
+                last = prompt;
             }
             Some(Mark::Start { previous }) => {
                 let written = input.take().map(|(line, lines)| {
@@ -280,14 +321,16 @@ fn written_at<T>(term: &Term<T>, input: Line, lines: usize) -> Written {
             written.text.push('\n');
         }
         let end = end_of_paragraph(term, line);
-        let mut start = if index == 0 { PROMPT_WIDTH } else { 0 };
+        let mut start = if index == 0 {
+            end_of_prompt(term, line).0
+        } else {
+            0
+        };
         for row in (line.0..=end.0).map(Line) {
             for column in (start..term.columns()).map(Column) {
                 let cell = &term.grid()[row][column];
-                if cell
-                    .flags
-                    .intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER)
-                {
+                let spacer = Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER;
+                if cell.flags.intersects(spacer) || is_right_prompt(cell) {
                     continue;
                 }
                 written
@@ -333,7 +376,7 @@ pub fn nearest<T>(term: &Term<T>, from: Line, above: bool) -> Option<Line> {
 
 enum Mark {
     Start { previous: Previous },
-    Input { edits: bool, prompt: Option<String> },
+    Input { prompt: Option<String> },
 }
 
 /// Lo que una marca cuenta del comando anterior.
@@ -361,13 +404,8 @@ impl Previous {
 fn mark(cell: &Cell) -> Option<Mark> {
     let link = cell.hyperlink()?;
     if let Some(rest) = link.uri().strip_prefix(INPUT) {
-        let fields = || rest.strip_prefix('?').unwrap_or_default().split('&');
-        return Some(Mark::Input {
-            edits: fields().any(|field| field == "edit"),
-            prompt: fields()
-                .find_map(|field| field.strip_prefix("prompt="))
-                .map(str::to_owned),
-        });
+        let prompt = rest.strip_prefix("?prompt=").map(str::to_owned);
+        return Some(Mark::Input { prompt });
     }
     let rest = link.uri().strip_prefix(START)?;
     let previous = Previous::parse(rest.strip_prefix('?').unwrap_or_default());
@@ -421,11 +459,11 @@ mod tests {
 
     fn prompt(previous_lines: usize) -> String {
         let start = marked(&format!("{START}?{previous_lines}"), " ");
-        format!("{start}\n~/carpeta\n{} ", marked(INPUT, "❯"))
+        format!("{start}\n~/carpeta\n{}", marked(INPUT, "❯ "))
     }
 
     fn output_at(term: &Term<VoidListener>, line: i32) -> Option<String> {
-        block_at(term, Line(line)).map(|block| output_text(term, block))
+        block_at(term, Line(line), |_| None).map(|block| output_text(term, block))
     }
 
     #[test]
@@ -451,17 +489,8 @@ mod tests {
     }
 
     #[test]
-    fn only_a_prompt_that_says_so_accepts_edits() {
-        let editable = prompt(1).replace(INPUT, "terminal:input?edit");
-        assert!(accepts_edits(&term(&format!("{editable}ls"))));
-        assert!(accepts_edits(&term(&format!("{editable}for a in 1\ndo"))));
-        assert!(!accepts_edits(&term(&format!("{}ls", prompt(1)))));
-        assert!(!accepts_edits(&term("$ ls")));
-    }
-
-    #[test]
     fn only_an_empty_prompt_waits_for_a_command() {
-        let numbered = prompt(1).replace(INPUT, "terminal:input?edit&prompt=7-1");
+        let numbered = prompt(1).replace(INPUT, "terminal:input?prompt=7-1");
         let found = |content: &str| empty_prompt(&term(&format!("\x1b[?2004h{content}")));
         assert_eq!(found(&numbered).as_deref(), Some("7-1"));
         assert_eq!(found(&format!("{numbered}ls")), None);
@@ -470,6 +499,36 @@ mod tests {
         assert_eq!(found(&format!("{numbered}\x1b[?2004l")), None);
         assert_eq!(found(&format!("{numbered}\x1b[?1049h")), None);
         assert_eq!(found(&prompt(1)), None);
+    }
+
+    /// Como `uno\n\n(dos) $ `, con la hora a la derecha.
+    fn own_prompt(id: &str) -> String {
+        let start = marked(&format!("{START}?1,0,5"), " ");
+        let text = marked(&format!("{INPUT}?prompt={id}"), "uno\n\n(dos) $ ");
+        let right = marked(RIGHT, "12:30");
+        format!("{start}\n{text}\x1b7\x1b[16G{right}\x1b8")
+    }
+
+    #[test]
+    fn a_prompt_of_the_user_works_like_our_own() {
+        let on = "\x1b[?2004h";
+        let waiting = term(&format!("{on}{}", own_prompt("7-1")));
+        assert_eq!(empty_prompt(&waiting).as_deref(), Some("7-1"));
+        assert_eq!(writing_from(&waiting).column, Column(8));
+        assert_eq!(right_prompt(&waiting), Some(Column(15)));
+        let written = term(&format!("{on}{}a", own_prompt("7-1")));
+        assert_eq!(empty_prompt(&written), None);
+        assert!(is_private(&term(&format!("{} a", own_prompt("7-1")))));
+        assert!(!is_private(&written));
+
+        let content = format!("{}ls\nuna\n{}", own_prompt("7-1"), own_prompt("7-2"));
+        let term = term(&content);
+        let found = written_in_view(&term, |_| None);
+        let texts: Vec<_> = found.iter().map(|written| written.text.as_str()).collect();
+        assert_eq!(texts, ["ls"]);
+        assert_eq!(output_at(&term, 0).as_deref(), Some("una"));
+        // Kanmuru sabe cuántas líneas tenía, aunque el shell no lo cuente bien.
+        assert_eq!(block_at(&term, Line(0), |_| Some(2)), None);
     }
 
     #[test]
