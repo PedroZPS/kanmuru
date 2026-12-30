@@ -24,6 +24,7 @@ mod tests {
     use std::thread;
     use std::time::{Duration, Instant};
 
+    use super::integration::tests::{Home, QUIET};
     use crate::terminal::{Launch, Terminal};
 
     /// El shell tarda en arrancar y en obedecer.
@@ -38,10 +39,25 @@ mod tests {
         false
     }
 
-    fn follows_the_shell(program: Option<&str>) {
+    /// Donde cada shell guarda el historial, para no escribir en el de quien ejecuta
+    /// las pruebas. No basta con `HOME`: en macOS, `login` pone la de verdad.
+    fn own_history(home: &Home) -> Vec<(String, String)> {
+        home.write(".zshenv", QUIET);
+        home.write(".zshrc", "");
+        let folder = home.path().to_str().unwrap();
+        ["HOME", "ZDOTDIR", "XDG_CONFIG_HOME", "XDG_DATA_HOME"]
+            .map(|name| (name.to_owned(), folder.to_owned()))
+            .into_iter()
+            .chain([("HISTFILE".to_owned(), format!("{folder}/history"))])
+            .collect()
+    }
+
+    fn follows_the_shell(name: &str, program: Option<&str>) {
+        let home = Home::new(name);
         let (terminal, _events) = Terminal::spawn(Launch {
             program: program.map(str::to_owned),
             directory: Some(PathBuf::from("/usr")),
+            env: own_history(&home),
             ..Launch::default()
         })
         .unwrap();
@@ -62,12 +78,12 @@ mod tests {
 
     #[test]
     fn a_chosen_shell_tells_its_folder_and_program() {
-        follows_the_shell(Some("/bin/sh"));
+        follows_the_shell("follows-sh", Some("/bin/sh"));
     }
 
     /// En macOS arranca a través de `login`, que es de root.
     #[test]
     fn the_default_shell_tells_its_folder_and_program() {
-        follows_the_shell(None);
+        follows_the_shell("follows-default", None);
     }
 }
