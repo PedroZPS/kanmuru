@@ -83,6 +83,9 @@ pub struct Terminal {
     link_pattern: RefCell<RegexSearch>,
     search: Option<Search>,
     redraw_pending: Arc<AtomicBool>,
+    /// Prompt en el que ya se ha pulsado Enter: hasta el siguiente, lo que se
+    /// escriba es para el programa en marcha.
+    used_prompt: RefCell<Option<String>>,
 }
 
 impl Terminal {
@@ -143,6 +146,7 @@ impl Terminal {
             link_pattern: RefCell::new(pattern(links::PATTERN)?),
             search: None,
             redraw_pending,
+            used_prompt: RefCell::new(None),
         };
         Ok((terminal, events))
     }
@@ -353,8 +357,31 @@ impl Terminal {
             let mut term = self.term.lock();
             term.scroll_display(Scroll::Bottom);
             term.selection = None;
+            if bytes.contains(&b'\r') || bytes.contains(&b'\n') {
+                self.used_prompt.replace(commands::last_prompt(&term));
+            }
         }
         self.write(bytes);
+    }
+
+    /// Si el shell espera un comando y la línea está vacía. Ante la duda, no.
+    #[cfg_attr(not(test), allow(dead_code, reason = "lo usará el editor propio"))]
+    pub fn awaits_command(&self) -> bool {
+        self.with_term(commands::empty_prompt)
+            .is_some_and(|prompt| self.used_prompt.borrow().as_ref() != Some(&prompt))
+    }
+
+    /// Ejecuta un comando en el shell, como si se hubiera escrito en su línea.
+    /// Devuelve `false`, sin enviar nada, si el shell no lo espera.
+    #[cfg_attr(not(test), allow(dead_code, reason = "lo usará el editor propio"))]
+    pub fn submit(&self, command: &str) -> bool {
+        if !self.awaits_command() {
+            return false;
+        }
+        let mut bytes = input::encode_paste(command, true);
+        bytes.push(b'\r');
+        self.type_input(bytes);
+        true
     }
 
     /// Edita la línea que se escribe, si el shell sabe hacerlo.

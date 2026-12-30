@@ -11,6 +11,7 @@ end
 function _kanmuru_before_prompt --on-event fish_prompt
     set -g _kanmuru_report $_kanmuru_next
     set -e _kanmuru_next
+    set -g _kanmuru_prompt (math 0$_kanmuru_prompt + 1)
     set -g _kanmuru_branch (git branch --show-current 2>/dev/null)
 end
 _kanmuru_before_prompt
@@ -24,5 +25,5 @@ function fish_prompt
     printf '%s%s%s' (set_color blue) (prompt_pwd) (set_color normal)
     test -n "$_kanmuru_branch"
     and printf ' %s%s%s' (set_color magenta) $_kanmuru_branch (set_color normal)
-    printf '\n\e]8;;terminal:input\a%s❯%s\e]8;;\a ' (set_color green) (set_color normal)
+    printf '\n\e]8;;terminal:input?prompt=%s\a%s❯%s\e]8;;\a ' $fish_pid-$_kanmuru_prompt (set_color green) (set_color normal)
 end

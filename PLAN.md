@@ -74,6 +74,24 @@ Intel y el de Apple Silicon. De momento se instala con `install.sh`; los paquete
 - [x] Buscador de acciones, estado de las pestañas y de los comandos, pestañas a un lado
 - [x] Recordar pestañas, paneles y carpetas al abrir
 
+### 7. Editor propio
+
+La línea en la que se escribe la dibuja Kanmuru, no el shell, para que sea igual en zsh, fish y bash. Al
+pulsar Enter, el comando se pega entero en el shell. Solo actúa si es seguro que el shell espera un comando;
+ante la duda, las teclas van directas, como sin editor. Está apagado (`editor = false`) hasta la última fase.
+
+Decidido: se escribe en el sitio del prompt; el historial es propio y empieza copiando el de los shells, sin lo
+que empiece por un espacio. Fuera, de momento: modo vi, atajos propios del shell, y SSH y tmux, que siguen con la
+línea del shell remoto. bash anterior a 5.1, como el de macOS, se queda en modo directo.
+
+- [x] 0. Saber cuándo espera el shell un comando y enviárselo (`shell/readiness.rs`). Si no fuera fiable, se
+  cambia de plan: dibujar colores y sugerencias sobre la línea del shell.
+- [ ] 1. Escribir: cursor, selección, copiar, deshacer, ratón, tildes y varias líneas. `Tab` pasa la línea al shell
+- [ ] 2. Historial: `↑`, `Ctrl+R` y sugerencia en gris, comunes a los tres shells
+- [ ] 3. Colores: comandos, opciones, rutas, textos y comandos que no existen
+- [ ] 4. `Tab`: menú propio con comandos y rutas; los argumentos se piden al shell
+- [ ] 5. Encenderlo, cargar el prompt en bash y quitar los `.zsh` que sobren
+
 ## Falta probar
 
 Lo comprobado hasta ahora fue con teclas simuladas:

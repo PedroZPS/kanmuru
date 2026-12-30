@@ -5,6 +5,7 @@ autoload -Uz add-zsh-hook
 
 _terminal_started=
 _terminal_lines=1
+_terminal_prompt=0
 
 _terminal_before_command() {
     local -a lines=("${(@f)1}")
@@ -19,12 +20,14 @@ _terminal_before_prompt() {
         report="?$_terminal_lines,$exit_code,$elapsed"
         _terminal_started=
     fi
+    ((++_terminal_prompt))
     # Con psvar, el nombre de la rama nunca se interpreta como código.
     psvar[1]=$(git branch --show-current 2>/dev/null)
     PROMPT=$'%{\e]8;;terminal:command'$report$'\a%} %{\e]8;;\a%}\n'
     PROMPT+=$'%F{blue}%~%f%(1V. %F{magenta}%1v%f.)\n'
-    # `?edit` dice que se entienden las teclas de `editing.zsh`.
-    PROMPT+=$'%{\e]8;;terminal:input'${_terminal_edits:+?edit}$'\a%}%F{green}❯%f%{\e]8;;\a%} '
+    # `edit` dice que se entienden las teclas de `editing.zsh`; `prompt` distingue
+    # este prompt del anterior.
+    PROMPT+=$'%{\e]8;;terminal:input'?${_terminal_edits:+edit&}prompt=$$-$_terminal_prompt$'\a%}%F{green}❯%f%{\e]8;;\a%} '
 }
 
 # Lo que señala una salida sin salto de línea final. Al copiarla, se quita.
