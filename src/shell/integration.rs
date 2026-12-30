@@ -98,35 +98,36 @@ fn write_files(folder: &Path) -> io::Result<()> {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use std::path::PathBuf;
     use std::process::Command;
     use std::thread;
     use std::time::{Duration, Instant};
 
+    use iced::futures::channel::mpsc::UnboundedReceiver;
+
     use super::*;
-    use crate::terminal::{Launch, Terminal};
+    use crate::terminal::{Event, Launch, Terminal};
     use crate::themes::ThemeName;
 
     /// Carpeta personal de mentira, que se borra al terminar.
-    struct Home(PathBuf);
+    pub struct Home(PathBuf);
 
     impl Home {
-        fn new(name: &str) -> Self {
+        pub fn new(name: &str) -> Self {
             let folder = env::temp_dir().join(format!("kanmuru-{}-{name}", std::process::id()));
             fs::create_dir_all(&folder).unwrap();
             Self(folder)
         }
 
-        fn write(&self, name: &str, text: &str) {
+        pub fn write(&self, name: &str, text: &str) {
             let path = self.0.join(name);
             fs::create_dir_all(path.parent().unwrap()).unwrap();
             fs::write(path, text).unwrap();
         }
 
-        /// Abre el shell y devuelve la pantalla cuando aparece `expected`. Sin ese
-        /// shell instalado, nada.
-        fn screen(&self, shell: &str, input: &str, expected: &str) -> Option<String> {
+        /// Abre el shell con esta carpeta personal. Si no está instalado, nada.
+        pub fn open(&self, shell: &str) -> Option<Opened> {
             if Command::new(shell).arg("--version").output().is_err() {
                 eprintln!("{shell} no está instalado: no se prueba");
                 return None;
@@ -139,34 +140,71 @@ mod tests {
             for name in ["HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME"] {
                 variables.push((name.to_owned(), home.clone()));
             }
-            let (terminal, mut events) = Terminal::spawn(Launch {
+            // Kanmuru todavía no lo carga: ver la fase 5 del editor, en PLAN.md.
+            let args = match shell {
+                "bash" => vec![
+                    "--rcfile".to_owned(),
+                    concat!(
+                        env!("CARGO_MANIFEST_DIR"),
+                        "/assets/shell/bash/kanmuru.bash"
+                    )
+                    .to_owned(),
+                ],
+                _ => Vec::new(),
+            };
+            let (terminal, events) = Terminal::spawn(Launch {
                 program: Some(shell.to_owned()),
+                args,
                 directory: Some(PathBuf::from("/usr")),
                 env: variables,
                 ..Launch::default()
             })
             .unwrap();
-            terminal.write(input.as_bytes().to_vec());
+            Some(Opened { terminal, events })
+        }
 
+        /// Escribe en el shell y devuelve la pantalla cuando aparece `expected`.
+        fn screen(&self, shell: &str, input: &str, expected: &str) -> Option<String> {
+            let mut opened = self.open(shell)?;
+            opened.terminal.write(input.as_bytes().to_vec());
+            opened.wait(expected, |terminal| {
+                terminal.screen_text().contains(expected)
+            });
+            Some(opened.terminal.screen_text())
+        }
+    }
+
+    pub struct Opened {
+        pub terminal: Terminal,
+        events: UnboundedReceiver<Event>,
+    }
+
+    impl Opened {
+        pub fn wait(&mut self, what: &str, condition: impl Fn(&Terminal) -> bool) {
             let start = Instant::now();
-            loop {
-                // fish pregunta a la terminal qué sabe hacer, y espera la respuesta.
-                while let Ok(event) = events.try_recv() {
-                    terminal.handle(event, &ThemeName::default().palette());
-                }
-                let screen = terminal.screen_text();
-                if screen.contains(expected) {
-                    return Some(screen);
-                }
-                assert!(start.elapsed() < Duration::from_secs(20), "{screen}");
-                thread::sleep(Duration::from_millis(50));
+            while !condition(&self.terminal) {
+                let screen = self.terminal.screen_text();
+                assert!(
+                    start.elapsed() < Duration::from_secs(20),
+                    "{what}\n{screen}"
+                );
+                self.rest(10);
             }
+        }
+
+        /// Deja pasar el tiempo, contestando a lo que pregunte el shell. fish
+        /// quiere saber qué sabe hacer la terminal y espera la respuesta.
+        pub fn rest(&mut self, millis: u64) {
+            while let Ok(event) = self.events.try_recv() {
+                self.terminal.handle(event, &ThemeName::default().palette());
+            }
+            thread::sleep(Duration::from_millis(millis));
         }
     }
 
     /// El zsh de Debian y Ubuntu activa el autocompletado por su cuenta, y puede
     /// pararse a preguntar por los permisos de las carpetas del equipo.
-    const QUIET: &str = "skip_global_compinit=1\n";
+    pub const QUIET: &str = "skip_global_compinit=1\n";
 
     impl Drop for Home {
         fn drop(&mut self) {

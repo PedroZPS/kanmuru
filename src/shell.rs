@@ -8,6 +8,8 @@ pub mod integration;
 mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
+#[cfg(test)]
+mod readiness;
 
 #[cfg(not(target_os = "macos"))]
 pub use linux::Shell;

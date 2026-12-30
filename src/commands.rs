@@ -8,15 +8,16 @@ use std::time::Duration;
 
 use alacritty_terminal::grid::Dimensions;
 use alacritty_terminal::index::{Column, Line, Point};
-use alacritty_terminal::term::Term;
 use alacritty_terminal::term::cell::{Cell, Flags};
+use alacritty_terminal::term::{Term, TermMode};
 
 /// Fila en la que empieza el prompt. Puede acabar en `?N,E,T`, sobre el comando
 /// anterior: las líneas que ocupaba, su código de salida y los milisegundos que
 /// ha tardado. Los dos últimos faltan si no se ejecutó nada.
 const START: &str = "terminal:command";
-/// Fila en la que se escribe el comando. Puede acabar en `?edit`, si el shell
-/// entiende las teclas de `input::encode_edit`.
+/// Fila en la que se escribe el comando. Puede acabar en `?edit&prompt=ID`: `edit`,
+/// si el shell entiende las teclas de `input::encode_edit`; `prompt`, para
+/// distinguir cada prompt del anterior.
 const INPUT: &str = "terminal:input";
 
 /// Un comando y lo que ha mostrado.
@@ -107,11 +108,43 @@ pub fn starts_at(cell: &Cell) -> bool {
 /// Si se está escribiendo un comando en un shell que entiende las teclas de
 /// edición. No distingue si hay un programa en marcha.
 pub fn accepts_edits<T>(term: &Term<T>) -> bool {
+    matches!(last_mark(term), Some(Mark::Input { edits: true, .. }))
+}
+
+/// Identificador del último prompt, aunque ya se haya usado.
+pub fn last_prompt<T>(term: &Term<T>) -> Option<String> {
+    match last_mark(term)? {
+        Mark::Input { prompt, .. } => prompt,
+        Mark::Start { .. } => None,
+    }
+}
+
+/// Identificador del prompt en el que está el cursor, si el shell espera un
+/// comando y todavía no se ha escrito nada.
+///
+/// `read` y `vared` también usan la línea de edición del shell, así que no basta
+/// con que esté activa: el cursor tiene que estar justo detrás del prompt.
+pub fn empty_prompt<T>(term: &Term<T>) -> Option<String> {
+    /// Lo que ocupa `❯ `.
+    const PROMPT_WIDTH: usize = 2;
+
+    let mode = term.mode();
+    // El shell pide que se señale lo pegado solo mientras edita la línea.
+    if mode.contains(TermMode::ALT_SCREEN) || !mode.contains(TermMode::BRACKETED_PASTE) {
+        return None;
+    }
+    let cursor = term.grid().cursor.point;
+    match mark(first_cell(term, cursor.line))? {
+        Mark::Input { prompt, .. } if cursor.column == Column(PROMPT_WIDTH) => prompt,
+        _ => None,
+    }
+}
+
+fn last_mark<T>(term: &Term<T>) -> Option<Mark> {
     let cursor = term.grid().cursor.point.line;
-    let last_mark = (term.topmost_line().0..=cursor.0)
+    (term.topmost_line().0..=cursor.0)
         .rev()
-        .find_map(|line| mark(first_cell(term, Line(line))));
-    matches!(last_mark, Some(Mark::Input { edits: true }))
+        .find_map(|line| mark(first_cell(term, Line(line))))
 }
 
 /// El comando que ocupa una línea, si ha mostrado algo.
@@ -170,7 +203,7 @@ pub fn nearest<T>(term: &Term<T>, from: Line, above: bool) -> Option<Line> {
 
 enum Mark {
     Start { previous: Previous },
-    Input { edits: bool },
+    Input { edits: bool, prompt: Option<String> },
 }
 
 /// Lo que una marca cuenta del comando anterior.
@@ -198,8 +231,12 @@ impl Previous {
 fn mark(cell: &Cell) -> Option<Mark> {
     let link = cell.hyperlink()?;
     if let Some(rest) = link.uri().strip_prefix(INPUT) {
+        let fields = || rest.strip_prefix('?').unwrap_or_default().split('&');
         return Some(Mark::Input {
-            edits: rest == "?edit",
+            edits: fields().any(|field| field == "edit"),
+            prompt: fields()
+                .find_map(|field| field.strip_prefix("prompt="))
+                .map(str::to_owned),
         });
     }
     let rest = link.uri().strip_prefix(START)?;
@@ -290,6 +327,18 @@ mod tests {
         assert!(accepts_edits(&term(&format!("{editable}for a in 1\ndo"))));
         assert!(!accepts_edits(&term(&format!("{}ls", prompt(1)))));
         assert!(!accepts_edits(&term("$ ls")));
+    }
+
+    #[test]
+    fn only_an_empty_prompt_waits_for_a_command() {
+        let numbered = prompt(1).replace(INPUT, "terminal:input?edit&prompt=7-1");
+        let found = |content: &str| empty_prompt(&term(&format!("\x1b[?2004h{content}")));
+        assert_eq!(found(&numbered).as_deref(), Some("7-1"));
+        assert_eq!(found(&format!("{numbered}ls")), None);
+        assert_eq!(found(&format!("{numbered}read x\nread> ")), None);
+        assert_eq!(found(&format!("{numbered}\x1b[?2004l")), None);
+        assert_eq!(found(&format!("{numbered}\x1b[?1049h")), None);
+        assert_eq!(found(&prompt(1)), None);
     }
 
     #[test]
