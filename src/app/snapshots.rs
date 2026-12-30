@@ -195,10 +195,10 @@ fn read(path: &Path) -> Option<Vec<u8>> {
     Some(pixels)
 }
 
-/// Intel y Apple Silicon redondean distinto: se perdona algún punto suelto, pero
-/// no una raya ni una letra.
+/// Cada procesador redondea a su manera el borde de las letras: se perdonan los
+/// puntos que casi no cambian y alguno suelto, pero no una raya ni una letra.
 fn differences(a: &[u8], b: &[u8]) -> usize {
-    const TOLERANCE: u8 = 8;
+    const TOLERANCE: u8 = 16;
     if a.len() != b.len() {
         return usize::MAX;
     }

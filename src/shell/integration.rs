@@ -335,6 +335,22 @@ pub mod tests {
         }
     }
 
+    /// Lo que añade GNOME Terminal termina en `\`, que anularía el `$` siguiente.
+    #[test]
+    fn bash_keeps_what_others_show_before_a_command() {
+        if is_bash_of_macos(Path::new("bash")) {
+            return;
+        }
+        let home = Home::new("bash-before");
+        home.write(
+            ".bashrc",
+            "PS0=$(printf 'antes\\n\\e]666;vte.shell.preexec!\\e\\\\')",
+        );
+        if let Some(screen) = home.screen("bash", "echo $((40 + 2))\r", "42") {
+            assert!(screen.contains("\nantes\n42"), "{screen}");
+        }
+    }
+
     #[test]
     fn the_old_bash_of_macos_is_left_alone() {
         let is_macos = cfg!(target_os = "macos");

@@ -959,6 +959,9 @@ fn shell_env() -> HashMap<String, String> {
         // Si se abre desde otra terminal, se heredaría su nombre.
         ("TERM_PROGRAM", env!("CARGO_PKG_NAME")),
         ("TERM_PROGRAM_VERSION", env!("CARGO_PKG_VERSION")),
+        // Y si es GNOME Terminal o la de Mint, la distribución añadiría al prompt
+        // cosas que solo entienden ellas.
+        ("VTE_VERSION", ""),
     ]
     .into_iter()
     .chain(missing_encoding(|name| env::var_os(name)))

@@ -164,9 +164,10 @@ _kanmuru_mark_prompt() {
 }
 PROMPT_COMMAND=(_kanmuru_after_command "${PROMPT_COMMAND[@]}" _kanmuru_mark_prompt)
 
-# Se sustituye por nada, pero de paso apunta la hora a la que empieza el comando.
+# Se sustituye por nada, pero de paso apunta la hora a la que empieza el comando. Va
+# delante: lo de los demás puede terminar en una barra, que anularía el `$`.
 _kanmuru_nothing=
-PS0+='${_kanmuru_nothing:_kanmuru_started=${EPOCHREALTIME/[.,]/}:0}'
+PS0='${_kanmuru_nothing:_kanmuru_started=${EPOCHREALTIME/[.,]/}:0}'$PS0
 
 # --- Respuestas -----------------------------------------------------------------
 
