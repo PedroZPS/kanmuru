@@ -231,6 +231,18 @@ mod tests {
     }
 
     #[test]
+    fn both_shells_show_the_whole_path() {
+        for shell in ["zsh", "fish"] {
+            let home = Home::new(&format!("path-{shell}"));
+            home.write(".zshenv", QUIET);
+            home.write(".zshrc", "");
+            home.write("Documents/terminal/notas", "");
+            // Con comodines, para no encontrar la ruta en lo que se escribe.
+            home.screen(shell, "cd ~/Doc*/term*\r", "/Documents/terminal");
+        }
+    }
+
+    #[test]
     fn other_shells_are_left_alone() {
         let home = Home::new("bash");
         let folder = home.0.join("integration");

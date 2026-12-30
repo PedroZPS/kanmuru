@@ -16,6 +16,10 @@ end
 _kanmuru_before_prompt
 
 function fish_prompt
+    # La ruta entera, como en zsh: fish deja cada carpeta en una letra, salvo que el
+    # usuario elija otra cosa. Exportada, o `prompt_pwd` no la vería.
+    set -q fish_prompt_pwd_dir_length
+    or set -lx fish_prompt_pwd_dir_length 0
     printf '\e]8;;terminal:command%s\a \e]8;;\a\n' "$_kanmuru_report"
     printf '%s%s%s' (set_color blue) (prompt_pwd) (set_color normal)
     test -n "$_kanmuru_branch"
