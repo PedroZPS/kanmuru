@@ -1,4 +1,4 @@
-use std::cell::{Ref, RefCell};
+use std::cell::{Cell, Ref, RefCell};
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::path::PathBuf;
@@ -20,7 +20,8 @@ use iced::futures::channel::mpsc::{self, UnboundedReceiver, UnboundedSender};
 
 use crate::commands::{self, CommandBlock, Finished};
 use crate::config::Cursor;
-use crate::editor::{Action, Editor};
+use crate::editor::{self, Action, Editor, Motion};
+use crate::history::{self, Walk};
 use crate::input::{self, Edit};
 use crate::links;
 use crate::palette::Palette;
@@ -49,8 +50,9 @@ pub struct Launch {
     pub cursor: Cursor,
     /// Variables de entorno, además de las de siempre.
     pub env: Vec<(String, String)>,
-    /// Escribir los comandos en el editor propio, y no en la línea del shell.
-    pub editor: bool,
+    /// Historial del editor propio. Sin él, los comandos se escriben en la línea
+    /// del shell.
+    pub editor: Option<history::Shared>,
 }
 
 pub type Spawned = (Terminal, UnboundedReceiver<Event>);
@@ -89,7 +91,12 @@ pub struct Terminal {
     /// Prompt en el que ya se ha pulsado Enter: hasta el siguiente, lo que se
     /// escriba es para el programa en marcha.
     used_prompt: RefCell<Option<String>>,
-    has_editor: bool,
+    /// Solo si se usa el editor propio.
+    history: Option<history::Shared>,
+    walk: RefCell<Walk>,
+    /// El último comando se terminó de escribir en la línea del shell, así que
+    /// falta apuntarlo.
+    unrecorded: Cell<bool>,
     editor: RefCell<Editor>,
     /// Prompt en el que se empezó lo que hay en el editor.
     draft_prompt: RefCell<Option<String>>,
@@ -154,7 +161,9 @@ impl Terminal {
             search: None,
             redraw_pending,
             used_prompt: RefCell::new(None),
-            has_editor: launch.editor,
+            history: launch.editor,
+            walk: RefCell::default(),
+            unrecorded: Cell::new(false),
             editor: RefCell::default(),
             draft_prompt: RefCell::default(),
         };
@@ -165,6 +174,8 @@ impl Terminal {
     /// cambios se guardan sin despertar a la ventana.
     pub fn listen(&self) {
         self.redraw_pending.store(false, Ordering::Release);
+        // Después, para que lo que llegue desde ahora vuelva a pasar por aquí.
+        self.record_shell_line();
     }
 
     pub fn set_cursor(&self, cursor: Cursor) {
@@ -223,13 +234,23 @@ impl Terminal {
             program: Some("sleep".to_owned()),
             args: vec!["60".to_owned()],
             directory: Some(PathBuf::from("/usr")),
-            editor: true,
+            editor: Some(history::Shared::default()),
             ..Launch::default()
         })
         .unwrap();
         let mut parser: alacritty_terminal::vte::ansi::Processor = Default::default();
         parser.advance(&mut *terminal.term.lock(), content.as_bytes());
         terminal
+    }
+
+    #[cfg(test)]
+    pub fn use_history(&mut self, history: &history::Shared) {
+        self.history = Some(history.clone());
+    }
+
+    #[cfg(test)]
+    pub fn recorded(&self) -> Vec<String> {
+        self.history.as_ref().unwrap().borrow().entries().to_vec()
     }
 
     #[cfg(test)]
@@ -369,7 +390,14 @@ impl Terminal {
             term.scroll_display(Scroll::Bottom);
             term.selection = None;
             if bytes.contains(&b'\r') || bytes.contains(&b'\n') {
-                self.used_prompt.replace(commands::last_prompt(&term));
+                let prompt = commands::last_prompt(&term);
+                let new = prompt
+                    .as_deref()
+                    .is_some_and(|prompt| self.is_unused(prompt));
+                if new || self.unrecorded.get() {
+                    self.unrecorded.set(!commands::is_private(&term));
+                }
+                self.used_prompt.replace(prompt);
             }
         }
         self.write(bytes);
@@ -388,7 +416,7 @@ impl Terminal {
     /// Si lo que se teclea es para el editor propio, y no para el shell o el
     /// programa en marcha.
     pub fn is_editing(&self) -> bool {
-        self.has_editor && (self.awaits_command() || self.keeps_draft())
+        self.history.is_some() && (self.awaits_command() || self.keeps_draft())
     }
 
     /// Con algo a medio escribir, se sigue en el mismo prompt aunque el shell lo
@@ -424,9 +452,71 @@ impl Terminal {
 
     /// Ejecuta en el shell lo escrito en el editor propio.
     pub fn submit(&self) {
-        let mut bytes = input::encode_line(&self.editor.borrow_mut().take());
+        let command = self.editor.borrow_mut().take();
+        let mut bytes = input::encode_line(&command);
         bytes.push(b'\r');
         self.type_input(bytes);
+        self.unrecorded.set(false);
+        self.walk.take();
+        if let Some(history) = &self.history {
+            history.borrow_mut().add(&command);
+        }
+    }
+
+    /// Apunta lo que se ha ejecutado desde la línea del shell, que lo cuenta en el
+    /// prompt siguiente.
+    fn record_shell_line(&self) {
+        if let Some(history) = &self.history
+            && self.unrecorded.get()
+            && self.awaits_command()
+        {
+            self.unrecorded.set(false);
+            if let Some(command) = self.with_term(commands::previous_command) {
+                history.borrow_mut().add(&command);
+            }
+        }
+    }
+
+    /// Escribe en el editor el comando anterior del historial, o el siguiente.
+    pub fn remember(&self, older: bool) {
+        let Some(history) = &self.history else {
+            return;
+        };
+        history.borrow_mut().refresh();
+        let command = {
+            let (mut walk, history) = (self.walk.borrow_mut(), history.borrow());
+            walk.step(&history, self.editor().text(), older)
+                .map(str::to_owned)
+        };
+        if let Some(command) = command {
+            self.edit_draft(|editor| editor.apply(Action::Recall(command)));
+        }
+    }
+
+    /// Lo que falta para repetir un comando del historial, con el cursor al final
+    /// de lo escrito.
+    pub fn suggestion(&self) -> Option<String> {
+        let editor = self.editor();
+        let text = editor.text();
+        let at_end = editor.cursor() == text.len() && editor.selection().is_none();
+        if !at_end || self.walk.borrow().is_showing(text) {
+            return None;
+        }
+        let history = self.history.as_ref()?.borrow();
+        history.suggest(text).map(str::to_owned)
+    }
+
+    /// Al avanzar desde el final, se escribe lo que se sugiere: todo o, si se va
+    /// por palabras, una.
+    pub fn accept_suggestion(&self, action: Action) -> Action {
+        let Action::Move(motion) = action else {
+            return action;
+        };
+        match (motion, self.suggestion()) {
+            (Motion::Right | Motion::LineEnd, Some(rest)) => Action::Insert(rest),
+            (Motion::WordRight, Some(rest)) => Action::Insert(editor::first_word(&rest).to_owned()),
+            _ => action,
+        }
     }
 
     /// Pasa lo escrito a la línea del shell, con el cursor en el mismo sitio, y
@@ -448,6 +538,7 @@ impl Terminal {
         self.used_prompt
             .replace(self.with_term(commands::last_prompt));
         self.type_input(bytes);
+        self.unrecorded.set(!line.starts_with(' '));
     }
 
     /// Edita la línea que se escribe, si el shell sabe hacerlo.

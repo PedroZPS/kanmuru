@@ -19,6 +19,7 @@ use iced_runtime::user_interface::{Cache, UserInterface};
 
 use super::*;
 use crate::editor::{Action, Motion};
+use crate::history::History;
 use crate::themes::ThemeName;
 
 const SYSTEM: &str = if cfg!(target_os = "macos") {
@@ -83,6 +84,7 @@ fn app(config: Config) -> App {
         preview: None,
         title_bar_pressed: None,
         next_id: 3,
+        history: None,
     }
 }
 
@@ -255,6 +257,62 @@ fn a_command_of_several_lines_pushes_the_screen_up() {
         editor.apply(Action::Select(Motion::WordLeft));
     });
     check("editor", &app);
+}
+
+/// Con comandos en el historial, que comparten la ventana y la terminal.
+fn app_with_history(entries: &[&str]) -> App {
+    let mut app = waiting_app();
+    let history = Rc::new(RefCell::new(History::with(entries)));
+    let tab = app.tabs.as_mut().unwrap();
+    tab.focused_mut().unwrap().terminal.use_history(&history);
+    app.history = Some(history);
+    app
+}
+
+fn letter(text: &str) -> iced::Event {
+    press(Key::Character(text.into()), Modifiers::empty())
+}
+
+#[test]
+fn a_suggestion_is_shown_in_gray() {
+    let long = format!("git commit -m '{}'", "x".repeat(200));
+    let app = app_with_history(&[&long]);
+    terminal(&app).edit_draft(|editor| editor.apply(Action::Insert("git co".to_owned())));
+    check("suggestion", &app);
+}
+
+#[test]
+fn the_history_is_searched_in_a_list() {
+    let mut app = app_with_history(&["ls -la", "git pull", "for a in 1\ndo\ndone", "git status"]);
+    let _ = app.handle(Message::Command(Command::History));
+    let _ = app.handle(Message::MoveChoice(true));
+    check("history", &app);
+
+    let _ = app.handle(Message::FindCommand("PULL git".to_owned()));
+    let _ = app.handle(Message::Accept(false));
+    assert!(app.overlay.is_none());
+    assert_eq!(terminal(&app).editor().text(), "git pull");
+}
+
+#[test]
+fn arrows_bring_back_commands_and_accept_the_suggestion() {
+    let app = app_with_history(&["git pull origin", "ls", "git push"]);
+    let mut copied = Copied::default();
+    let mut after = |event: iced::Event| {
+        send(&app, &[event], iced::Point::ORIGIN, &mut copied);
+        terminal(&app).editor().text().to_owned()
+    };
+    let named = |key, modifiers| press(Key::Named(key), modifiers);
+    let none = Modifiers::empty();
+    assert_eq!(after(letter("g")), "g");
+    assert_eq!(after(named(Named::ArrowUp, none)), "git push");
+    assert_eq!(after(named(Named::ArrowUp, none)), "git pull origin");
+    assert_eq!(after(named(Named::ArrowDown, none)), "git push");
+    assert_eq!(after(named(Named::ArrowDown, none)), "g");
+    assert_eq!(after(named(Named::ArrowRight, Modifiers::ALT)), "git");
+    assert_eq!(after(named(Named::ArrowRight, none)), "git push");
+    // Ya completo, la flecha solo mueve el cursor.
+    assert_eq!(after(named(Named::ArrowRight, none)), "git push");
 }
 
 #[test]

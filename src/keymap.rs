@@ -32,6 +32,8 @@ pub enum Command {
     /// Muestra solo el panel actual, o vuelve a mostrarlos todos.
     ToggleMaximizePane,
     Search,
+    /// Busca entre los comandos ya escritos.
+    History,
     /// Muestra el buscador de acciones.
     Palette,
     ToggleSettings,

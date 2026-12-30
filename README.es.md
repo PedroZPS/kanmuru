@@ -97,8 +97,10 @@ En zsh y fish, Kanmuru añade lo suyo sin tocar tus archivos, y solo dentro de e
 
 Con `editor = true`, todavía en pruebas, los comandos se escriben en un editor propio, igual en los dos shells:
 un clic coloca el cursor, se selecciona con el ratón o con `Shift`, `Ctrl+Z` (`Cmd+Z`) deshace y `Shift+Enter`
-añade una línea. `Tab`, `Ctrl+R` y las flechas del historial pasan la línea al shell. Aún no tiene colores ni
-sugerencias, y necesita el prompt de Kanmuru.
+añade una línea. Su historial es común a todas las ventanas y shells, y empieza con una copia del de ellos: `↑`
+recorre los comandos que empiezan como el tuyo, `→` acepta la sugerencia en gris (`Alt+→`, una palabra) y
+`Ctrl+R` busca. Con un espacio delante, un comando no se guarda. `Tab` pasa la línea al shell. Aún no tiene
+colores, y necesita el prompt de Kanmuru.
 
 `shell_integration = false` quita el prompt y el autocompletado. Si en `~/.zshrc` cargabas `prompt.zsh`,
 `editing.zsh` o `completion.zsh`, quita esa línea.

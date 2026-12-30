@@ -13,12 +13,14 @@ use alacritty_terminal::term::{Term, TermMode};
 
 /// Fila en la que empieza el prompt. Puede acabar en `?N,E,T`, sobre el comando
 /// anterior: las líneas que ocupaba, su código de salida y los milisegundos que
-/// ha tardado. Los dos últimos faltan si no se ejecutó nada.
+/// ha tardado, más el propio comando con `%XX`. Si no se ejecutó nada, faltan.
 const START: &str = "terminal:command";
 /// Fila en la que se escribe el comando. Puede acabar en `?edit&prompt=ID`: `edit`,
 /// si el shell entiende las teclas de `input::encode_edit`; `prompt`, para
 /// distinguir cada prompt del anterior.
 const INPUT: &str = "terminal:input";
+/// Lo que ocupa `❯ `.
+const PROMPT_WIDTH: usize = 2;
 
 /// Un comando y lo que ha mostrado.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -111,6 +113,27 @@ pub fn accepts_edits<T>(term: &Term<T>) -> bool {
     matches!(last_mark(term), Some(Mark::Input { edits: true, .. }))
 }
 
+/// Comando que se ejecutó antes del último prompt, si el shell lo cuenta.
+///
+/// Es de fiar aunque un programa imite las marcas: la última es la del prompt.
+pub fn previous_command<T>(term: &Term<T>) -> Option<String> {
+    let cursor = term.grid().cursor.point.line;
+    let start = nearest(term, cursor, true)?;
+    let link = first_cell(term, start).hyperlink()?;
+    let command = link.uri().strip_prefix(START)?.splitn(4, ',').nth(3)?;
+    decode(command).filter(|command| !command.is_empty())
+}
+
+fn decode(text: &str) -> Option<String> {
+    let mut parts = text.split('%');
+    let mut bytes = parts.next()?.as_bytes().to_vec();
+    for part in parts {
+        bytes.push(u8::from_str_radix(part.get(..2)?, 16).ok()?);
+        bytes.extend(&part.as_bytes()[2..]);
+    }
+    String::from_utf8(bytes).ok()
+}
+
 /// Identificador del último prompt, aunque ya se haya usado.
 pub fn last_prompt<T>(term: &Term<T>) -> Option<String> {
     match last_mark(term)? {
@@ -125,9 +148,6 @@ pub fn last_prompt<T>(term: &Term<T>) -> Option<String> {
 /// `read` y `vared` también usan la línea de edición del shell, así que no basta
 /// con que esté activa: el cursor tiene que estar justo detrás del prompt.
 pub fn empty_prompt<T>(term: &Term<T>) -> Option<String> {
-    /// Lo que ocupa `❯ `.
-    const PROMPT_WIDTH: usize = 2;
-
     let mode = term.mode();
     // El shell pide que se señale lo pegado solo mientras edita la línea.
     if mode.contains(TermMode::ALT_SCREEN) || !mode.contains(TermMode::BRACKETED_PASTE) {
@@ -142,6 +162,17 @@ pub fn empty_prompt<T>(term: &Term<T>) -> Option<String> {
         }
         _ => None,
     }
+}
+
+/// Si lo escrito en la línea del shell empieza por un espacio, que es como se pide
+/// que no quede en el historial. fish no lo cuenta después.
+pub fn is_private<T>(term: &Term<T>) -> bool {
+    let cursor = term.grid().cursor.point.line;
+    let input = (term.topmost_line().0..=cursor.0)
+        .rev()
+        .map(Line)
+        .find(|line| mark(first_cell(term, *line)).is_some());
+    input.is_some_and(|line| term.grid()[line][Column(PROMPT_WIDTH)].c == ' ')
 }
 
 /// Con `Inicio`, el cursor también está justo detrás del prompt, pero la línea
@@ -354,6 +385,12 @@ mod tests {
     }
 
     #[test]
+    fn a_space_after_the_prompt_makes_the_command_private() {
+        assert!(is_private(&term(&format!("{} clave", prompt(1)))));
+        assert!(!is_private(&term(&format!("{}echo a\n b", prompt(1)))));
+    }
+
+    #[test]
     fn the_nearest_command_can_be_in_the_history() {
         let content = format!("{0}a\n{0}b\n{0}c\n{0}", prompt(1));
         let term = term(&content);
@@ -373,6 +410,20 @@ mod tests {
         assert_eq!(finished[0].end, Line(4));
         let summary = finished[0].outcome.summary();
         assert_eq!(summary.as_deref(), Some("falló (101) · 4,2 s"));
+    }
+
+    #[test]
+    fn a_mark_can_tell_the_previous_command() {
+        let told = |field: &str| {
+            let start = marked(&format!("{START}?1,0,20{field}"), " ");
+            previous_command(&term(&format!("{}x\n{start}\n~\n❯ ", prompt(1))))
+        };
+        assert_eq!(
+            told(",echo%20%C3%B1%0A2%2C3").as_deref(),
+            Some("echo ñ\n2,3")
+        );
+        assert_eq!(told(""), None);
+        assert_eq!(told(",%C3%zz"), None);
     }
 
     #[test]

@@ -13,6 +13,10 @@ pub enum Intent {
     Submit,
     /// La tecla es para el shell, y lo escrito se queda como está.
     Forward,
+    /// Muestra el comando anterior del historial (`true`) o el siguiente.
+    Remember(bool),
+    /// Busca en el historial.
+    Search,
     /// El shell sigue con la línea: aún hay cosas que solo sabe hacer él.
     HandOver,
     Nothing,
@@ -64,9 +68,11 @@ fn named_key(key: Named, modifiers: Modifiers, editor: &Editor) -> Option<Intent
         Named::ArrowRight => Motion::Right,
         Named::Home => Motion::LineStart,
         Named::End => Motion::LineEnd,
-        // Desde el borde, busca en el historial, que todavía es del shell.
         Named::ArrowUp if modifiers.shift() || !editor.is_on_first_line() => Motion::Up,
         Named::ArrowDown if modifiers.shift() || !editor.is_on_last_line() => Motion::Down,
+        // Desde el borde, las flechas siguen por el historial.
+        Named::ArrowUp => return Some(Intent::Remember(true)),
+        Named::ArrowDown => return Some(Intent::Remember(false)),
         _ => return None,
     };
     Some(Intent::Edit(if modifiers.shift() {
@@ -101,6 +107,9 @@ fn control(letter: char, modifiers: Modifiers, editor: &Editor) -> Intent {
         'c' => Action::Clear,
         'd' => Action::Delete(Motion::Right),
         'l' => return Intent::Forward,
+        'p' => return Intent::Remember(true),
+        'n' => return Intent::Remember(false),
+        'r' => return Intent::Search,
         'j' | 'm' => return Intent::Submit,
         _ => return Intent::HandOver,
     })
@@ -173,8 +182,11 @@ mod tests {
     fn arrows_leave_to_the_history_only_from_the_edge() {
         let up = Intent::Edit(Action::Move(Motion::Up));
         assert_eq!(named(Named::ArrowUp, NONE, "a\nb"), up);
-        assert_eq!(named(Named::ArrowUp, NONE, "a"), Intent::HandOver);
-        assert_eq!(named(Named::ArrowDown, NONE, "a\nb"), Intent::HandOver);
+        assert_eq!(named(Named::ArrowUp, NONE, "a"), Intent::Remember(true));
+        assert_eq!(
+            named(Named::ArrowDown, NONE, "a\nb"),
+            Intent::Remember(false)
+        );
         assert_eq!(named(Named::Tab, NONE, "a"), Intent::HandOver);
     }
 
@@ -186,6 +198,7 @@ mod tests {
         assert_eq!(control("c", "ls"), Intent::Edit(Action::Clear));
         assert_eq!(control("d", "ls"), delete(Motion::Right));
         assert_eq!(control("l", "ls"), Intent::Forward);
-        assert_eq!(control("r", "ls"), Intent::HandOver);
+        assert_eq!(control("r", "ls"), Intent::Search);
+        assert_eq!(control("t", "ls"), Intent::HandOver);
     }
 }

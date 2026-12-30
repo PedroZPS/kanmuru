@@ -1,10 +1,12 @@
+use std::cell::RefCell;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 use std::{env, thread};
 
 use alacritty_terminal::index::Direction;
 use iced::futures::channel::oneshot;
-use iced::keyboard::{self, key::Named};
+use iced::keyboard::{self, Modifiers, key::Named};
 use iced::widget::pane_grid::{Axis, Configuration, Pane, ResizeEvent};
 use iced::{Color, Size, Subscription, Task, Theme, mouse, widget, window};
 
@@ -12,7 +14,9 @@ use crate::actions;
 use crate::activity::{Activity, CHECK_DELAY};
 use crate::blur;
 use crate::config::{Config, FONT_SIZES, Setting};
+use crate::editor;
 use crate::fonts::{self, Fonts};
+use crate::history::{self, History};
 use crate::keymap::{self, Command, Zoom};
 use crate::language::{self, tr_format};
 use crate::links;
@@ -53,6 +57,8 @@ pub struct App {
     preview: Option<Setting>,
     title_bar_pressed: Option<Instant>,
     next_id: u64,
+    /// Solo si se usa el editor propio.
+    pub history: Option<history::Shared>,
 }
 
 /// Lo que se queda con el teclado hasta que se cierra.
@@ -63,6 +69,11 @@ pub enum Overlay {
     },
     /// Buscador de acciones.
     Palette {
+        text: String,
+        selected: usize,
+    },
+    /// Buscador de comandos ya escritos.
+    History {
         text: String,
         selected: usize,
     },
@@ -119,6 +130,9 @@ pub enum Message {
     MoveChoice(bool),
     /// Hace la acción que ocupa ese puesto en la lista.
     RunAction(usize),
+    FindCommand(String),
+    /// Escribe en el editor el comando que ocupa ese puesto en la lista.
+    ChooseCommand(usize),
     CloseOverlay,
     /// Enter en la barra abierta; el valor indica si iba con Shift.
     Accept(bool),
@@ -189,7 +203,11 @@ impl App {
             preview: None,
             title_bar_pressed: None,
             next_id: 0,
+            history: None,
         };
+        if app.config.editor {
+            app.open_history();
+        }
         let restored = app.restore();
         let task = if app.tabs.is_some() {
             restored
@@ -197,6 +215,26 @@ impl App {
             app.open(None, |app, session| app.tabs = Some(Tabs::new(session)))
         };
         (app, task)
+    }
+
+    /// Si no se puede leer, al menos se recuerda lo que se escriba ahora.
+    fn open_history(&mut self) {
+        let history = History::open().unwrap_or_else(|error| {
+            self.notice = Some(tr_format!(
+                "No se pudo abrir el historial: {error}",
+                "Could not open the history: {error}"
+            ));
+            History::default()
+        });
+        self.history = Some(Rc::new(RefCell::new(history)));
+    }
+
+    /// Comandos del historial que se ofrecen con lo escrito en el buscador.
+    pub fn found_commands(&self, text: &str) -> Vec<String> {
+        self.history.as_ref().map_or_else(Vec::new, |history| {
+            let history = history.borrow();
+            history.find(text).into_iter().map(str::to_owned).collect()
+        })
     }
 
     fn title(&self) -> String {
@@ -307,6 +345,10 @@ impl App {
             }
             Message::MoveChoice(down) => self.move_choice(down),
             Message::RunAction(index) => return self.run_action(index),
+            Message::FindCommand(text) => {
+                self.overlay = Some(Overlay::History { text, selected: 0 });
+            }
+            Message::ChooseCommand(index) => self.choose_command(index),
             Message::CloseOverlay => self.overlay = None,
             Message::Accept(shift) => return self.accept(shift),
             Message::OpenLink(link) => {
@@ -432,10 +474,33 @@ impl App {
     }
 
     fn move_choice(&mut self, down: bool) {
-        if let Some(Overlay::Palette { text, selected }) = &mut self.overlay {
-            let count = actions::find(text, self.config.side_tabs).len().max(1);
+        let count = match &self.overlay {
+            Some(Overlay::Palette { text, .. }) => actions::find(text, self.config.side_tabs).len(),
+            Some(Overlay::History { text, .. }) => self.found_commands(text).len(),
+            _ => return,
+        }
+        .max(1);
+        if let Some(Overlay::Palette { selected, .. } | Overlay::History { selected, .. }) =
+            &mut self.overlay
+        {
             let step = if down { 1 } else { count - 1 };
             *selected = (*selected + step) % count;
+        }
+    }
+
+    /// Lo escribe sin ejecutarlo, para poder repasarlo antes.
+    fn choose_command(&mut self, index: usize) {
+        let Some(Overlay::History { text, .. }) = &self.overlay else {
+            return;
+        };
+        let command = self.found_commands(text).into_iter().nth(index);
+        self.overlay = None;
+        if let (Some(command), Some(session)) = (command, self.focused())
+            && session.terminal.is_editing()
+        {
+            session
+                .terminal
+                .edit_draft(|editor| editor.apply(editor::Action::Recall(command)));
         }
     }
 
@@ -461,6 +526,7 @@ impl App {
             }
             Some(Overlay::ConfirmClose { .. }) => Message::ConfirmClose,
             Some(Overlay::Palette { selected, .. }) => Message::RunAction(*selected),
+            Some(Overlay::History { selected, .. }) => Message::ChooseCommand(*selected),
             Some(Overlay::Search { .. }) if shift => Message::SearchNext(Direction::Right),
             Some(Overlay::Search { .. }) => Message::SearchNext(Direction::Left),
             None => return Task::none(),
@@ -727,6 +793,23 @@ impl App {
                 });
                 return widget::operation::focus(OVERLAY_INPUT);
             }
+            Command::History => {
+                if let Some(history) = &self.history {
+                    history.borrow_mut().refresh();
+                }
+                let text = self.focused().map(|session| {
+                    let editor = session.terminal.editor();
+                    editor.text().to_owned()
+                });
+                self.overlay = Some(Overlay::History {
+                    text: text.unwrap_or_default(),
+                    selected: 0,
+                });
+                return Task::batch([
+                    widget::operation::focus(OVERLAY_INPUT),
+                    widget::operation::move_cursor_to_end(OVERLAY_INPUT),
+                ]);
+            }
             Command::Zoom(zoom) => self.zoom(zoom),
             Command::ToggleSettings => {
                 self.settings = match self.settings {
@@ -811,7 +894,7 @@ impl App {
             directory: directory.or_else(starting_folder),
             cursor: self.config.cursor,
             env: self.shell_integration(),
-            editor: self.config.editor,
+            editor: self.history.clone(),
         };
         match Terminal::spawn_or_default(launch) {
             Ok(((terminal, events), failure)) => {
@@ -882,6 +965,10 @@ fn overlay_key(event: &iced::Event) -> Option<Message> {
         keyboard::Key::Named(Named::Enter) => Some(Message::Accept(modifiers.shift())),
         keyboard::Key::Named(Named::ArrowDown) => Some(Message::MoveChoice(true)),
         keyboard::Key::Named(Named::ArrowUp) => Some(Message::MoveChoice(false)),
+        // Como en los shells, repetir el atajo pasa al siguiente.
+        keyboard::Key::Character(letter) if letter == "r" && *modifiers == Modifiers::CTRL => {
+            Some(Message::MoveChoice(true))
+        }
         _ => None,
     }
 }

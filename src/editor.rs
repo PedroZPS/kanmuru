@@ -56,6 +56,8 @@ pub enum Action {
     Undo,
     Redo,
     Clear,
+    /// Cambia todo por un comando del historial.
+    Recall(String),
 }
 
 /// Cuánto se selecciona con un clic, dos o tres.
@@ -116,6 +118,7 @@ impl Editor {
             Action::Undo => self.travel(true),
             Action::Redo => self.travel(false),
             Action::Clear => self.replace(0..self.text.len(), ""),
+            Action::Recall(command) => self.replace(0..self.text.len(), &command),
         }
     }
 
@@ -249,10 +252,7 @@ impl Editor {
                 let end = before.trim_end_matches(|c: char| !c.is_alphanumeric());
                 end.trim_end_matches(char::is_alphanumeric).len()
             }
-            Motion::WordRight => {
-                let start = after.trim_start_matches(|c: char| !c.is_alphanumeric());
-                self.text.len() - start.trim_start_matches(char::is_alphanumeric).len()
-            }
+            Motion::WordRight => self.cursor + first_word(after).len(),
             Motion::SpaceLeft => before
                 .trim_end()
                 .trim_end_matches(|c: char| !c.is_whitespace())
@@ -314,6 +314,13 @@ impl Editor {
         let start = before.trim_end_matches(|c| !ends(c)).len();
         start..position + after.find(ends).unwrap_or(after.len())
     }
+}
+
+/// Lo que avanza `Motion::WordRight` desde el principio de un texto.
+pub fn first_word(text: &str) -> &str {
+    let rest = text.trim_start_matches(|c: char| !c.is_alphanumeric());
+    let rest = rest.trim_start_matches(char::is_alphanumeric);
+    &text[..text.len() - rest.len()]
 }
 
 fn line_start(before: &str) -> usize {

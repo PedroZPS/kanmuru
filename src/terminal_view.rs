@@ -443,7 +443,7 @@ impl<Message> TerminalView<'_, Message> {
                 let bytes = || input::encode_key(&key, text, modifiers, self.terminal.mode());
                 if self.terminal.is_editing() {
                     let intent = keys::intent(&key, text, modifiers, &self.terminal.editor());
-                    return self.carry_out(intent, bytes);
+                    return self.carry_out(intent, bytes, shell);
                 }
                 match bytes() {
                     Some(bytes) => self.terminal.type_input(bytes),
@@ -455,14 +455,22 @@ impl<Message> TerminalView<'_, Message> {
     }
 
     fn edit(&self, action: Editing) {
+        let action = self.terminal.accept_suggestion(action);
         self.terminal.edit_draft(|editor| editor.apply(action));
     }
 
     /// Hace en el editor propio lo que pide una tecla. Devuelve si era para él.
-    fn carry_out(&self, intent: Intent, bytes: impl Fn() -> Option<Vec<u8>>) -> bool {
+    fn carry_out(
+        &self,
+        intent: Intent,
+        bytes: impl Fn() -> Option<Vec<u8>>,
+        shell: &mut Shell<'_, Message>,
+    ) -> bool {
         match intent {
             Intent::Edit(action) => self.edit(action),
             Intent::Submit => self.terminal.submit(),
+            Intent::Remember(older) => self.terminal.remember(older),
+            Intent::Search => shell.publish((self.on_command)(Command::History)),
             Intent::Forward | Intent::HandOver => {
                 let Some(bytes) = bytes() else {
                     return false;

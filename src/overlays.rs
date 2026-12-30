@@ -2,8 +2,10 @@
 
 use alacritty_terminal::index::Direction;
 use iced::border::{Radius, bottom, bottom_right};
+use iced::widget::text::Wrapping;
 use iced::widget::{
-    button, center_x, column, container, mouse_area, opaque, right, row, space, text,
+    Button, TextInput, button, center_x, column, container, mouse_area, opaque, right, row, space,
+    text,
 };
 use iced::{Border, Center, Color, Element, Fill, Rectangle, Theme};
 
@@ -16,8 +18,8 @@ use crate::terminal::Results;
 use crate::widgets::{LABEL_SIZE, RADIUS, dialog_button, floating, icon_button, plain_input};
 
 const MARGIN: f32 = 12.0;
-/// Acciones que se ven a la vez.
-const VISIBLE_ACTIONS: usize = 8;
+/// Filas de una lista que se ven a la vez.
+const VISIBLE_CHOICES: usize = 8;
 
 /// `pane` es el sitio del panel actual: el buscador se pone junto a su texto.
 pub fn overlay<'a>(app: &'a App, pane: Rectangle, width: f32) -> Option<Element<'a, Message>> {
@@ -36,6 +38,14 @@ pub fn overlay<'a>(app: &'a App, pane: Rectangle, width: f32) -> Option<Element<
             let found = actions::find(text, app.config.side_tabs);
             Some(dimmed(
                 action_list(text, &found, *selected, palette),
+                palette,
+                corners,
+            ))
+        }
+        Overlay::History { text, selected } => {
+            let found = app.found_commands(text);
+            Some(dimmed(
+                command_list(text, &found, *selected, app),
                 palette,
                 corners,
             ))
@@ -93,60 +103,25 @@ fn action_list<'a>(
     selected: usize,
     palette: &Palette,
 ) -> Element<'a, Message> {
-    const WIDTH: f32 = 520.0;
-
-    let color = palette.foreground();
-    let line = color.scale_alpha(0.15);
-    // La lista se desplaza lo justo para que se vea la elegida.
-    let first = (selected + 1).saturating_sub(VISIBLE_ACTIONS);
-    let entries = found
-        .iter()
-        .enumerate()
-        .skip(first)
-        .take(VISIBLE_ACTIONS)
-        .map(|(index, action)| action_entry(index, action, index == selected, palette));
-    let empty = found.is_empty().then(|| {
-        container(
-            text(tr("No hay ninguna acción así", "No matching action"))
-                .size(LABEL_SIZE)
-                .color(color.scale_alpha(0.6)),
-        )
-        .padding([8, 12])
-    });
-    let content = column![
-        plain_input(
-            tr("¿Qué quieres hacer?", "What do you want to do?"),
-            searched
-        )
-        .id(OVERLAY_INPUT)
-        .size(15)
-        .padding([8, 12])
-        .on_input(Message::FindAction),
-        container(space())
-            .width(Fill)
-            .height(1)
-            .style(move |_| container::background(line)),
-        column(entries),
-        empty,
-    ]
-    .spacing(6);
-
-    let style = floating(palette);
-    container(content)
-        .padding(8)
-        .max_width(WIDTH)
-        .style(move |_| style)
-        .into()
+    let input = plain_input(
+        tr("¿Qué quieres hacer?", "What do you want to do?"),
+        searched,
+    )
+    .on_input(Message::FindAction);
+    let entry = |index: usize| action_entry(&found[index], palette);
+    let nothing = tr("No hay ninguna acción así", "No matching action");
+    let choices = Choices {
+        count: found.len(),
+        selected,
+        choose: Message::RunAction,
+        nothing,
+        width: 520.0,
+    };
+    choices.view(input, entry, palette)
 }
 
-fn action_entry<'a>(
-    index: usize,
-    action: &Action,
-    selected: bool,
-    palette: &Palette,
-) -> Element<'a, Message> {
+fn action_entry<'a>(action: &Action, palette: &Palette) -> Element<'a, Message> {
     let color = palette.foreground();
-    let accent = palette.accent();
     let keys = action
         .keys
         .split(' ')
@@ -161,11 +136,108 @@ fn action_entry<'a>(
                 })
                 .into()
         });
-    let content = row![
+    row![
         text(action.label).size(LABEL_SIZE).width(Fill),
         row(keys).spacing(4),
     ]
-    .align_y(Center);
+    .align_y(Center)
+    .into()
+}
+
+fn command_list<'a>(
+    searched: &str,
+    found: &[String],
+    selected: usize,
+    app: &App,
+) -> Element<'a, Message> {
+    let input = plain_input(tr("Buscar en el historial", "Search the history"), searched)
+        .on_input(Message::FindCommand);
+    let font = app.appearance.fonts.regular;
+    let entry = |index: usize| {
+        // En una fila: al elegirlo se ve entero. El símbolo está en la letra incluida.
+        let line = found[index].replace('\n', " ⏎ ");
+        container(
+            text(line)
+                .size(LABEL_SIZE)
+                .font(font)
+                .wrapping(Wrapping::None),
+        )
+        .width(Fill)
+        .clip(true)
+        .into()
+    };
+    let choices = Choices {
+        count: found.len(),
+        selected,
+        choose: Message::ChooseCommand,
+        nothing: tr("No hay ningún comando así", "No matching command"),
+        width: 680.0,
+    };
+    choices.view(input, entry, &app.appearance.palette)
+}
+
+/// Lista de la que se elige algo, con un cuadro encima para filtrarla.
+struct Choices {
+    count: usize,
+    selected: usize,
+    choose: fn(usize) -> Message,
+    /// Lo que se dice si no hay nada que elegir.
+    nothing: &'static str,
+    width: f32,
+}
+
+impl Choices {
+    fn view<'a>(
+        self,
+        input: TextInput<'a, Message>,
+        entry: impl Fn(usize) -> Element<'a, Message>,
+        palette: &Palette,
+    ) -> Element<'a, Message> {
+        let color = palette.foreground();
+        let line = color.scale_alpha(0.15);
+        // Se desplaza lo justo para que se vea lo elegido.
+        let first = (self.selected + 1).saturating_sub(VISIBLE_CHOICES);
+        let visible = first..self.count.min(first + VISIBLE_CHOICES);
+        let entries = visible.map(|index| {
+            choice(entry(index), index == self.selected, palette)
+                .on_press((self.choose)(index))
+                .into()
+        });
+        let empty = (self.count == 0).then(|| {
+            container(
+                text(self.nothing)
+                    .size(LABEL_SIZE)
+                    .color(color.scale_alpha(0.6)),
+            )
+            .padding([8, 12])
+        });
+        let content = column![
+            input.id(OVERLAY_INPUT).size(15).padding([8, 12]),
+            container(space())
+                .width(Fill)
+                .height(1)
+                .style(move |_| container::background(line)),
+            column(entries),
+            empty,
+        ]
+        .spacing(6);
+
+        let style = floating(palette);
+        container(content)
+            .padding(8)
+            .max_width(self.width)
+            .style(move |_| style)
+            .into()
+    }
+}
+
+fn choice<'a>(
+    content: Element<'a, Message>,
+    selected: bool,
+    palette: &Palette,
+) -> Button<'a, Message> {
+    let color = palette.foreground();
+    let accent = palette.accent();
     button(content)
         .padding([8, 12])
         .width(Fill)
@@ -183,8 +255,6 @@ fn action_entry<'a>(
                 ..Default::default()
             }
         })
-        .on_press(Message::RunAction(index))
-        .into()
 }
 
 fn confirm_close<'a>(program: &str, palette: &Palette) -> Element<'a, Message> {
