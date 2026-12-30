@@ -86,7 +86,8 @@ línea del shell remoto. bash anterior a 5.1, como el de macOS, se queda en modo
 
 - [x] 0. Saber cuándo espera el shell un comando y enviárselo (`shell/readiness.rs`). Si no fuera fiable, se
   cambia de plan: dibujar colores y sugerencias sobre la línea del shell.
-- [ ] 1. Escribir: cursor, selección, copiar, deshacer, ratón, tildes y varias líneas. `Tab` pasa la línea al shell
+- [x] 1. Escribir: cursor, selección, copiar, deshacer, ratón, tildes y varias líneas. `Tab`, `Ctrl+R` y las
+  flechas del historial pasan la línea al shell, que sigue con ella hasta el prompt siguiente
 - [ ] 2. Historial: `↑`, `Ctrl+R` y sugerencia en gris, comunes a los tres shells
 - [ ] 3. Colores: comandos, opciones, rutas, textos y comandos que no existen
 - [ ] 4. `Tab`: menú propio con comandos y rutas; los argumentos se piden al shell

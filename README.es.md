@@ -95,8 +95,13 @@ En zsh y fish, Kanmuru añade lo suyo sin tocar tus archivos, y solo dentro de e
 - en zsh, seleccionar con el teclado lo que se escribe y un autocompletado parecido al de fish. Las sugerencias
   en gris y los colores necesitan `zsh-autosuggestions` y `zsh-syntax-highlighting` (Homebrew, apt, dnf o pacman).
 
-Se desactiva con `shell_integration = false`. Si en `~/.zshrc` cargabas `prompt.zsh`, `editing.zsh` o
-`completion.zsh`, quita esa línea.
+Con `editor = true`, todavía en pruebas, los comandos se escriben en un editor propio, igual en los dos shells:
+un clic coloca el cursor, se selecciona con el ratón o con `Shift`, `Ctrl+Z` (`Cmd+Z`) deshace y `Shift+Enter`
+añade una línea. `Tab`, `Ctrl+R` y las flechas del historial pasan la línea al shell. Aún no tiene colores ni
+sugerencias, y necesita el prompt de Kanmuru.
+
+`shell_integration = false` quita el prompt y el autocompletado. Si en `~/.zshrc` cargabas `prompt.zsh`,
+`editing.zsh` o `completion.zsh`, quita esa línea.
 
 Para tener la separación de comandos con tu propio prompt, escribe en él estas dos marcas, que son enlaces
 especiales. En fish, dentro de `fish_prompt`:
@@ -132,6 +137,7 @@ font_weight = "medium"    # medium o normal
 shell = "/usr/bin/fish"
 shell_args = []
 shell_integration = true  # prompt y autocompletado propios, en zsh y fish
+editor = false            # en pruebas: editor propio para escribir los comandos
 
 # Solo para cambiar colores del tema.
 [colors]

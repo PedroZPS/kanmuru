@@ -120,6 +120,10 @@ pub mod tests {
             Self(folder)
         }
 
+        pub fn path(&self) -> &Path {
+            &self.0
+        }
+
         pub fn write(&self, name: &str, text: &str) {
             let path = self.0.join(name);
             fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -157,6 +161,7 @@ pub mod tests {
                 args,
                 directory: Some(PathBuf::from("/usr")),
                 env: variables,
+                editor: true,
                 ..Launch::default()
             })
             .unwrap();

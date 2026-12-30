@@ -105,6 +105,18 @@ pub fn encode_paste(text: &str, bracketed: bool) -> Vec<u8> {
     }
 }
 
+/// Un comando entero, para la línea vacía de un shell. Los espacios de delante
+/// van aparte porque fish los quita de lo pegado, y sirven para que el comando no
+/// quede en el historial.
+pub fn encode_line(line: &str) -> Vec<u8> {
+    let rest = line.trim_start_matches(' ');
+    let mut bytes = line.as_bytes()[..line.len() - rest.len()].to_vec();
+    if !rest.is_empty() {
+        bytes.extend(encode_paste(rest, true));
+    }
+    bytes
+}
+
 fn encode_named(key: Named, modifiers: Modifiers, mode: TermMode) -> Option<Vec<u8>> {
     let kitty = is_kitty(mode);
     let modifier = modifier_code(modifiers);

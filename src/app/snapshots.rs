@@ -9,12 +9,16 @@ use std::io::BufReader;
 use std::path::Path;
 
 use iced::advanced::renderer::{Headless, Style};
+use iced::advanced::{Clipboard, clipboard};
 use iced::futures::executor::block_on;
+use iced::keyboard::key::Named;
+use iced::keyboard::{self, Key, Modifiers};
 use iced::widget::pane_grid::Axis;
 use iced::{Font, Pixels, Renderer, mouse};
 use iced_runtime::user_interface::{Cache, UserInterface};
 
 use super::*;
+use crate::editor::{Action, Motion};
 use crate::themes::ThemeName;
 
 const SYSTEM: &str = if cfg!(target_os = "macos") {
@@ -82,13 +86,73 @@ fn app(config: Config) -> App {
     }
 }
 
-fn draw(app: &App) -> Vec<u8> {
-    let mut renderer = block_on(<Renderer as Headless>::new(
+fn renderer() -> Renderer {
+    block_on(<Renderer as Headless>::new(
         Font::DEFAULT,
         Pixels(16.0),
         Some("tiny-skia"),
     ))
-    .unwrap();
+    .unwrap()
+}
+
+/// Una sola terminal que espera un comando, con el prompt en la última fila.
+fn waiting_app() -> App {
+    let mut content = "salida\r\n".repeat(60);
+    content.push_str("\x1b[?2004h");
+    content.push_str(&COMMANDS.replace("terminal:input", "terminal:input?prompt=1-1"));
+    let mut app = app(config([Setting::SideTabs(false)]));
+    app.tabs = Some(Tabs::new(session(0, "demo", &content)));
+    draw(&app);
+    app
+}
+
+fn terminal(app: &App) -> &Terminal {
+    let tab = app.tabs.as_ref().unwrap().active();
+    &tab.panes().get(tab.focus()).unwrap().terminal
+}
+
+#[derive(Default)]
+struct Copied(Option<String>);
+
+impl Clipboard for Copied {
+    fn read(&self, _: clipboard::Kind) -> Option<String> {
+        self.0.clone()
+    }
+
+    fn write(&mut self, _: clipboard::Kind, text: String) {
+        self.0 = Some(text);
+    }
+}
+
+fn press(key: Key, modifiers: Modifiers) -> iced::Event {
+    let text = match &key {
+        Key::Character(text) if modifiers.is_empty() => Some(text.clone()),
+        _ => None,
+    };
+    iced::Event::Keyboard(keyboard::Event::KeyPressed {
+        modified_key: key.clone(),
+        key,
+        physical_key: keyboard::key::Physical::Unidentified(
+            keyboard::key::NativeCode::Unidentified,
+        ),
+        location: keyboard::Location::Standard,
+        modifiers,
+        text,
+        repeat: false,
+    })
+}
+
+/// Envía a la ventana lo que haría el usuario, con el ratón en un punto.
+fn send(app: &App, events: &[iced::Event], mouse: iced::Point, copied: &mut Copied) {
+    let mut renderer = renderer();
+    let mut interface =
+        UserInterface::build(view::app(app), WINDOW_SIZE, Cache::new(), &mut renderer);
+    let cursor = mouse::Cursor::Available(mouse);
+    let _ = interface.update(events, cursor, &mut renderer, copied, &mut Vec::new());
+}
+
+fn draw(app: &App) -> Vec<u8> {
+    let mut renderer = renderer();
     iced::advanced::graphics::text::font_system()
         .write()
         .unwrap()
@@ -178,6 +242,72 @@ fn the_settings_and_the_light_theme_look_as_expected() {
     ]));
     app.settings = Some(vec!["JetBrains Mono".to_owned()]);
     check("settings", &app);
+}
+
+#[test]
+fn a_command_of_several_lines_pushes_the_screen_up() {
+    let app = waiting_app();
+    terminal(&app).edit_draft(|editor| {
+        editor.apply(Action::Insert(
+            "for a in áé ñandú\n    echo $a\ndone".to_owned(),
+        ));
+        editor.apply(Action::Move(Motion::Up));
+        editor.apply(Action::Select(Motion::WordLeft));
+    });
+    check("editor", &app);
+}
+
+#[test]
+fn what_is_typed_stays_in_the_editor() {
+    let app = waiting_app();
+    let mut copied = Copied::default();
+    let none = Modifiers::empty();
+    let mut events: Vec<_> = "echo"
+        .chars()
+        .map(|letter| press(Key::Character(letter.to_string().into()), none))
+        .collect();
+    events.push(press(Key::Named(Named::ArrowLeft), Modifiers::SHIFT));
+    let copy = if cfg!(target_os = "macos") {
+        Modifiers::LOGO
+    } else {
+        Modifiers::CTRL | Modifiers::SHIFT
+    };
+    events.push(press(Key::Character("c".into()), copy));
+    send(&app, &events, iced::Point::ORIGIN, &mut copied);
+    assert_eq!(terminal(&app).editor().text(), "echo");
+    assert_eq!(copied.0.as_deref(), Some("o"));
+
+    let paste = press(Key::Character("v".into()), copy);
+    send(
+        &app,
+        &[paste.clone(), paste],
+        iced::Point::ORIGIN,
+        &mut copied,
+    );
+    assert_eq!(terminal(&app).editor().text(), "echoo");
+}
+
+#[test]
+fn the_mouse_selects_what_is_being_written() {
+    use mouse::Button::Left;
+    use mouse::Event::{ButtonPressed, ButtonReleased};
+
+    let app = waiting_app();
+    let text = "uno\n\n".to_owned() + &"x".repeat(200);
+    terminal(&app).edit_draft(|editor| editor.apply(Action::Insert(text)));
+    draw(&app);
+    let mut copied = Copied::default();
+    let click = [ButtonPressed(Left), ButtonReleased(Left)].map(iced::Event::Mouse);
+    let double = [click.clone(), click].concat();
+    // Todo lo escrito cabe justo hasta la última fila, que es de equis.
+    let last_row = iced::Point::new(20.0, WINDOW_SIZE.height - 25.0);
+    send(&app, &double, last_row, &mut copied);
+    assert_eq!(copied.0, Some("x".repeat(200)));
+    // Más arriba se sigue seleccionando la salida.
+    let output = iced::Point::new(20.0, WINDOW_SIZE.height / 3.0);
+    send(&app, &double, output, &mut copied);
+    assert_eq!(copied.0.as_deref(), Some("salida"));
+    assert_eq!(terminal(&app).editor().selection(), None);
 }
 
 #[test]

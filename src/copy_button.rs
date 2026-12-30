@@ -24,13 +24,13 @@ impl CopyButton {
     /// Va a la derecha del prompt o, si ya no se ve, arriba del todo.
     pub fn new(
         block: CommandBlock,
-        display_offset: usize,
+        display_offset: i32,
         bounds: Rectangle,
         row_height: f32,
         corner_taken: bool,
         cursor: Point,
     ) -> Self {
-        let prompt = block.start.0 + 1 + display_offset as i32;
+        let prompt = block.start.0 + 1 + display_offset;
         let row = prompt.max(0) as f32;
         let y = bounds.y + row * row_height + (row_height - SIZE.height) / 2.0;
         let corner = if corner_taken && y < bounds.y + SIZE.height {
@@ -103,7 +103,7 @@ mod tests {
     use super::*;
     use alacritty_terminal::index::Line;
 
-    fn button(start: i32, offset: usize, corner_taken: bool) -> Rectangle {
+    fn button(start: i32, offset: i32, corner_taken: bool) -> Rectangle {
         let block = CommandBlock {
             start: Line(start),
             output: (Line(start + 3), Line(start + 9)),

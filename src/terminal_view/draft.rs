@@ -1,0 +1,196 @@
+//! Dibuja el comando que se escribe en el editor propio, detrás del prompt.
+
+use alacritty_terminal::grid::Dimensions;
+use alacritty_terminal::vte::ansi::{Color as AnsiColor, CursorShape, NamedColor};
+
+use super::{Appearance, Cursor, Pointer, Run, Style, shape_in};
+use crate::editor::layout::{Layout, Letter};
+use crate::terminal::Terminal;
+
+pub struct Draft {
+    layout: Layout,
+    /// Fila de la pantalla en la que está el prompt. Puede quedar fuera.
+    top: i32,
+    /// Filas que sube todo lo demás para que quepa lo que se escribe: el shell no
+    /// sabe que ocupa más de una.
+    pub lift: i32,
+    indent: usize,
+}
+
+impl Draft {
+    /// Nada, si las teclas van directas al shell.
+    pub fn new(terminal: &Terminal) -> Option<Self> {
+        if !terminal.is_editing() {
+            return None;
+        }
+        let (origin, columns, lines, offset) = terminal.with_term(|term| {
+            let grid = term.grid();
+            let lines = term.screen_lines() as i32;
+            (
+                grid.cursor.point,
+                term.columns(),
+                lines,
+                grid.display_offset() as i32,
+            )
+        });
+        let editor = terminal.editor();
+        let indent = origin.column.0;
+        let layout = Layout::new(editor.text(), editor.cursor(), indent, columns);
+        let lift = if offset == 0 {
+            lift(&layout, origin.line.0, lines)
+        } else {
+            0
+        };
+        Some(Self {
+            layout,
+            top: origin.line.0 + offset - lift,
+            lift,
+            indent,
+        })
+    }
+
+    /// Fila y columna del cursor en la pantalla.
+    pub fn cursor(&self) -> (i32, usize) {
+        let (row, column) = self.layout.cursor;
+        (self.top + row as i32, column)
+    }
+
+    /// Sitio del texto que se señala, si se señala lo que se está escribiendo.
+    pub fn position_at(&self, pointer: Pointer) -> Option<usize> {
+        let row = usize::try_from(pointer.row as i32 - self.top).ok()?;
+        let outside = row >= self.layout.rows || (row == 0 && pointer.column < self.indent);
+        (!outside && !self.layout.letters.is_empty()).then(|| self.nearest(pointer))
+    }
+
+    /// Lo mismo, aunque el ratón haya salido del texto al arrastrar.
+    pub fn nearest(&self, pointer: Pointer) -> usize {
+        let row = pointer.row as i32 - self.top;
+        usize::try_from(row).map_or(0, |row| {
+            let after = pointer.side == alacritty_terminal::index::Side::Right;
+            self.layout.position_at(row, pointer.column, after)
+        })
+    }
+
+    pub fn draw_into(
+        &self,
+        runs: &mut Vec<Run>,
+        terminal: &Terminal,
+        appearance: &Appearance,
+        focused: bool,
+    ) -> Option<Cursor> {
+        let palette = &appearance.palette;
+        let (shape, color) = terminal.with_term(|term| {
+            let color = palette.resolve(AnsiColor::Named(NamedColor::Cursor), term.colors());
+            (shape_in(term.cursor_style().shape, focused), color)
+        });
+        let plain = Style {
+            foreground: palette.foreground(),
+            background: None,
+            font: appearance.fonts.regular,
+            underline: None,
+            strikeout: false,
+        };
+        let block = Style {
+            foreground: palette.background(),
+            background: Some(color),
+            ..plain
+        };
+
+        let editor = terminal.editor();
+        let selection = editor.selection();
+        let mut under_cursor = false;
+        for letter in &self.layout.letters {
+            let on_cursor = (letter.row, letter.column) == self.layout.cursor;
+            let selected = selection
+                .as_ref()
+                .is_some_and(|range| range.contains(&letter.range.start));
+            let style = if on_cursor && shape == CursorShape::Block {
+                under_cursor = true;
+                block
+            } else if selected {
+                Style {
+                    background: Some(palette.selection()),
+                    ..plain
+                }
+            } else {
+                plain
+            };
+            self.push(runs, letter, &editor.text()[letter.range.clone()], style);
+        }
+
+        let (row, column) = self.cursor();
+        let row = usize::try_from(row).ok()?;
+        if shape == CursorShape::Block {
+            if !under_cursor {
+                runs.push(Run {
+                    row,
+                    column,
+                    columns: 1,
+                    text: " ".to_owned(),
+                    style: block,
+                });
+            }
+            return None;
+        }
+        Some(Cursor {
+            row,
+            column,
+            shape,
+            color,
+        })
+    }
+
+    fn push(&self, runs: &mut Vec<Run>, letter: &Letter, text: &str, style: Style) {
+        let Ok(row) = usize::try_from(self.top + letter.row as i32) else {
+            return;
+        };
+        let blank = text.contains(char::is_control);
+        let text = if blank {
+            " ".repeat(letter.width.max(1))
+        } else {
+            text.to_owned()
+        };
+        // Igual que en `push_cell`: solo se agrupa lo que mide justo una celda.
+        if let Some(run) = runs.last_mut()
+            && (run.row, run.column + run.columns) == (row, letter.column)
+            && run.style == style
+            && run.text.is_ascii()
+            && text.is_ascii()
+        {
+            run.columns += letter.width.max(1);
+            run.text.push_str(&text);
+            return;
+        }
+        runs.push(Run {
+            row,
+            column: letter.column,
+            columns: letter.width.max(1),
+            text,
+            style,
+        });
+    }
+}
+
+/// Que se vea el final de lo escrito y, si no cabe entero, al menos el cursor.
+fn lift(layout: &Layout, top: i32, lines: i32) -> i32 {
+    let whole = top + layout.rows as i32 - lines;
+    let to_cursor = top + layout.cursor.0 as i32;
+    whole.min(to_cursor).max(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_screen_goes_up_only_what_is_needed() {
+        let layout = |text: &str, cursor| Layout::new(text, cursor, 2, 80);
+        assert_eq!(lift(&layout("a", 1), 9, 10), 0);
+        assert_eq!(lift(&layout("a\nb\nc", 5), 9, 10), 2);
+        assert_eq!(lift(&layout("a\nb\nc", 5), 0, 10), 0);
+        // Más alto que la pantalla, con el cursor al principio.
+        let long = "a\n".repeat(20);
+        assert_eq!(lift(&layout(&long, 0), 9, 10), 9);
+        assert_eq!(lift(&layout(&long, long.len()), 9, 10), 20);
+    }
+}
