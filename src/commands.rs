@@ -135,9 +135,20 @@ pub fn empty_prompt<T>(term: &Term<T>) -> Option<String> {
     }
     let cursor = term.grid().cursor.point;
     match mark(first_cell(term, cursor.line))? {
-        Mark::Input { prompt, .. } if cursor.column == Column(PROMPT_WIDTH) => prompt,
+        Mark::Input { prompt, .. }
+            if cursor.column == Column(PROMPT_WIDTH) && is_blank_from(term, cursor) =>
+        {
+            prompt
+        }
         _ => None,
     }
+}
+
+/// Con `Inicio`, el cursor también está justo detrás del prompt, pero la línea
+/// no está vacía.
+fn is_blank_from<T>(term: &Term<T>, start: Point) -> bool {
+    let end = Point::new(term.bottommost_line(), term.last_column());
+    term.bounds_to_string(start, end).trim().is_empty()
 }
 
 fn last_mark<T>(term: &Term<T>) -> Option<Mark> {
@@ -335,6 +346,7 @@ mod tests {
         let found = |content: &str| empty_prompt(&term(&format!("\x1b[?2004h{content}")));
         assert_eq!(found(&numbered).as_deref(), Some("7-1"));
         assert_eq!(found(&format!("{numbered}ls")), None);
+        assert_eq!(found(&format!("{numbered}ls\x1b[2D")), None);
         assert_eq!(found(&format!("{numbered}read x\nread> ")), None);
         assert_eq!(found(&format!("{numbered}\x1b[?2004l")), None);
         assert_eq!(found(&format!("{numbered}\x1b[?1049h")), None);

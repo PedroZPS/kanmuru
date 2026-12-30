@@ -1,3 +1,5 @@
+mod draft;
+
 use alacritty_terminal::event::WindowSize;
 use alacritty_terminal::index::{Line, Point as GridPoint, Side};
 use alacritty_terminal::selection::SelectionType;
@@ -22,6 +24,8 @@ use iced::{
 
 use crate::commands::{self, CommandBlock};
 use crate::copy_button::CopyButton;
+use crate::editor::keys::{self, Intent};
+use crate::editor::{Action as Editing, Grain};
 use crate::fonts::Fonts;
 use crate::input::{self, Edit};
 use crate::keymap::{self, Command, Shortcut};
@@ -31,6 +35,7 @@ use crate::mouse::{self as mouse_report, Action};
 use crate::palette::Palette;
 use crate::terminal::Terminal;
 use crate::widgets::{LABEL_SIZE, RADIUS};
+use draft::Draft;
 
 const LINE_HEIGHT: f32 = 1.3;
 const WHEEL_LINES: f32 = 3.0;
@@ -122,6 +127,8 @@ struct State {
     modifiers: Modifiers,
     pressed: Option<mouse::Button>,
     selecting: bool,
+    /// Lo mismo, pero en lo que se está escribiendo.
+    selecting_draft: Option<Grain>,
     last_click: Option<Click>,
     last_cell: Option<(usize, usize)>,
     /// Dirección bajo el ratón.
@@ -144,6 +151,7 @@ impl State {
             modifiers: Modifiers::empty(),
             pressed: None,
             selecting: false,
+            selecting_draft: None,
             last_click: None,
             last_cell: None,
             hovered_link: None,
@@ -230,7 +238,11 @@ impl<Message> Widget<Message, Theme, Renderer> for TerminalView<'_, Message> {
             Event::Keyboard(event) => self.on_key(state, event, clipboard, shell),
             Event::InputMethod(event) if self.active => {
                 if let Some(text) = compose(&mut state.preedit, event) {
-                    self.terminal.type_input(text.into_bytes());
+                    if self.terminal.is_editing() {
+                        self.edit(Editing::Insert(text));
+                    } else {
+                        self.terminal.type_input(text.into_bytes());
+                    }
                 }
                 true
             }
@@ -300,6 +312,8 @@ impl<Message> Widget<Message, Theme, Renderer> for TerminalView<'_, Message> {
             .map(|position| self.grid_point(Pointer::new(position, bounds, state.cell)));
         let visible_links = self.terminal.visible_links();
         let results = self.searching.then(|| self.terminal.visible_results());
+        let draft = Draft::new(self.terminal);
+        let focused = self.active && state.window_focused;
         let mut screen = self.terminal.with_term(|term| {
             let links = Links {
                 hovered_mark: hovered_point.and_then(|point| term.grid()[point].hyperlink()),
@@ -311,9 +325,19 @@ impl<Message> Widget<Message, Theme, Renderer> for TerminalView<'_, Message> {
                 &links,
                 results.as_deref(),
                 self.appearance,
-                self.active && state.window_focused,
+                // El del editor propio se dibuja con lo escrito.
+                if draft.is_some() {
+                    CursorShape::Hidden
+                } else {
+                    shape_in(term.renderable_content().cursor.shape, focused)
+                },
             )
         });
+        if let Some(draft) = &draft {
+            screen.lift(draft.lift);
+            screen.cursor =
+                draft.draw_into(&mut screen.runs, self.terminal, self.appearance, focused);
+        }
 
         if self.dimmed {
             for run in &mut screen.runs {
@@ -352,11 +376,17 @@ impl<Message> Widget<Message, Theme, Renderer> for TerminalView<'_, Message> {
 impl<Message> TerminalView<'_, Message> {
     /// Pide componer texto junto al cursor, donde se ve la tilde pendiente.
     fn input_method(&self, state: &State, bounds: Rectangle) -> InputMethod {
-        let (row, column) = self.terminal.with_term(|term| {
-            let point = term.grid().cursor.point;
-            let row = point.line.0 + term.grid().display_offset() as i32;
-            (usize::try_from(row).unwrap_or(0), point.column.0)
-        });
+        let (row, column) = Draft::new(self.terminal).map_or_else(
+            || {
+                self.terminal.with_term(|term| {
+                    let point = term.grid().cursor.point;
+                    let row = point.line.0 + term.grid().display_offset() as i32;
+                    (row, point.column.0)
+                })
+            },
+            |draft| draft.cursor(),
+        );
+        let row = usize::try_from(row).unwrap_or(0);
         InputMethod::Enabled {
             cursor: cell_area(bounds, state.cell, column, row, 1),
             purpose: Purpose::Terminal,
@@ -395,10 +425,10 @@ impl<Message> TerminalView<'_, Message> {
             Some(Shortcut::Copy) => {
                 // Lo seleccionado con el teclado solo lo conoce el shell.
                 if !self.copy_selection(clipboard) {
-                    self.terminal.edit(Edit::Copy);
+                    self.edit_line(Edit::Copy, clipboard);
                 }
             }
-            Some(Shortcut::Edit(edit)) => self.terminal.edit(edit),
+            Some(Shortcut::Edit(edit)) => self.edit_line(edit, clipboard),
             Some(Shortcut::Paste) => self.paste(clipboard, ClipboardKind::Standard),
             Some(Shortcut::Workspace(command)) => shell.publish((self.on_command)(command)),
             None => {
@@ -410,13 +440,59 @@ impl<Message> TerminalView<'_, Message> {
                     _ => key,
                 };
                 let (key, modifiers) = input::line_keys(key, modifiers);
-                match input::encode_key(&key, text, modifiers, self.terminal.mode()) {
+                let bytes = || input::encode_key(&key, text, modifiers, self.terminal.mode());
+                if self.terminal.is_editing() {
+                    let intent = keys::intent(&key, text, modifiers, &self.terminal.editor());
+                    return self.carry_out(intent, bytes);
+                }
+                match bytes() {
                     Some(bytes) => self.terminal.type_input(bytes),
                     None => return false,
                 }
             }
         }
         true
+    }
+
+    fn edit(&self, action: Editing) {
+        self.terminal.edit_draft(|editor| editor.apply(action));
+    }
+
+    /// Hace en el editor propio lo que pide una tecla. Devuelve si era para él.
+    fn carry_out(&self, intent: Intent, bytes: impl Fn() -> Option<Vec<u8>>) -> bool {
+        match intent {
+            Intent::Edit(action) => self.edit(action),
+            Intent::Submit => self.terminal.submit(),
+            Intent::Forward | Intent::HandOver => {
+                let Some(bytes) = bytes() else {
+                    return false;
+                };
+                if intent == Intent::Forward {
+                    self.terminal.type_input(bytes);
+                } else {
+                    self.terminal.hand_over(&bytes);
+                }
+            }
+            Intent::Nothing => return false,
+        }
+        true
+    }
+
+    /// Un atajo sobre lo que se escribe, esté en el editor propio o en el shell.
+    fn edit_line(&self, edit: Edit, clipboard: &mut dyn Clipboard) {
+        if !self.terminal.is_editing() {
+            return self.terminal.edit(edit);
+        }
+        let copied = match edit {
+            Edit::SelectAll => return self.edit(Editing::SelectAll),
+            Edit::Undo => return self.edit(Editing::Undo),
+            Edit::Redo => return self.edit(Editing::Redo),
+            Edit::Copy => self.terminal.editor().selected().map(str::to_owned),
+            Edit::Cut => self.terminal.edit_draft(|editor| editor.cut()),
+        };
+        if let Some(text) = copied {
+            write_clipboard(clipboard, text);
+        }
     }
 
     fn on_mouse(
@@ -463,20 +539,34 @@ impl<Message> TerminalView<'_, Message> {
                 if reports {
                     report(Action::Press(*button), state.modifiers);
                 } else if *button == mouse::Button::Left {
-                    self.start_selection(state, pointer);
+                    self.click(state, pointer);
                 } else if *button == mouse::Button::Middle {
                     self.paste(clipboard, ClipboardKind::Primary);
                 }
             }
             mouse::Event::ButtonReleased(button) => {
                 state.pressed = None;
-                if std::mem::take(&mut state.selecting) {
+                if state.selecting_draft.take().is_some() {
+                    if self.terminal.editor().selection().is_some() {
+                        self.edit_line(Edit::Copy, clipboard);
+                    }
+                } else if std::mem::take(&mut state.selecting) {
                     self.copy_selection(clipboard);
                 } else if reports {
                     report(Action::Release(*button), state.modifiers);
                 }
             }
             mouse::Event::CursorMoved { .. } => {
+                if let Some(grain) = state.selecting_draft {
+                    // Tras un doble clic, un temblor del ratón no debe cambiar lo elegido.
+                    if grain == Grain::Letter
+                        && let Some(draft) = Draft::new(self.terminal)
+                    {
+                        let position = draft.nearest(pointer);
+                        self.terminal.edit_draft(|editor| editor.drag(position));
+                    }
+                    return true;
+                }
                 if state.selecting {
                     self.terminal
                         .extend_selection(self.grid_point(pointer), pointer.side);
@@ -533,14 +623,35 @@ impl<Message> TerminalView<'_, Message> {
         }
     }
 
-    fn start_selection(&self, state: &mut State, pointer: Pointer) {
+    fn click(&self, state: &mut State, pointer: Pointer) {
         let click = Click::new(pointer.position, mouse::Button::Left, state.last_click);
+        state.last_click = Some(click);
+        let position = Draft::new(self.terminal).and_then(|draft| draft.position_at(pointer));
+        let Some(position) = position else {
+            return self.start_selection(state, pointer, click);
+        };
+        let grain = match click.kind() {
+            click::Kind::Single => Grain::Letter,
+            click::Kind::Double => Grain::Word,
+            click::Kind::Triple => Grain::All,
+        };
+        state.selecting_draft = Some(grain);
+        let extends = state.modifiers.shift() && grain == Grain::Letter;
+        self.terminal.edit_draft(|editor| {
+            if extends {
+                editor.drag(position);
+            } else {
+                editor.click(position, grain);
+            }
+        });
+    }
+
+    fn start_selection(&self, state: &mut State, pointer: Pointer, click: Click) {
         let kind = match click.kind() {
             click::Kind::Single => SelectionType::Simple,
             click::Kind::Double => SelectionType::Semantic,
             click::Kind::Triple => SelectionType::Lines,
         };
-        state.last_click = Some(click);
         state.selecting = true;
         self.terminal
             .start_selection(kind, self.grid_point(pointer), pointer.side);
@@ -561,7 +672,7 @@ impl<Message> TerminalView<'_, Message> {
         const LABEL: f32 = 12.0;
 
         let palette = &self.appearance.palette;
-        let offset = self.terminal.scrollback().offset as f32;
+        let offset = self.offset() as f32;
         let zone = Rectangle {
             x: bounds.x - self.margin,
             width: bounds.width + self.margin,
@@ -633,7 +744,7 @@ impl<Message> TerminalView<'_, Message> {
         let block = self.terminal.command_at(point.line)?;
         Some(CopyButton::new(
             block,
-            self.terminal.scrollback().offset,
+            self.offset(),
             bounds,
             state.cell.height,
             self.corner_taken,
@@ -647,15 +758,25 @@ impl<Message> TerminalView<'_, Message> {
     }
 
     fn grid_point(&self, pointer: Pointer) -> GridPoint {
+        let lift = self.lift();
         self.terminal.with_term(|term| {
             use alacritty_terminal::grid::Dimensions;
             let row = pointer.row.min(term.screen_lines() - 1);
             let column = pointer.column.min(term.columns() - 1);
-            viewport_to_point(
-                term.grid().display_offset(),
-                GridPoint::new(row, column.into()),
-            )
+            let point = GridPoint::new(row, column.into());
+            let mut point = viewport_to_point(term.grid().display_offset(), point);
+            point.line = (point.line + lift).min(term.bottommost_line());
+            point
         })
+    }
+
+    /// Lo que hay que sumar a una línea para saber en qué fila se ve.
+    fn offset(&self) -> i32 {
+        self.terminal.scrollback().offset as i32 - self.lift()
+    }
+
+    fn lift(&self) -> i32 {
+        Draft::new(self.terminal).map_or(0, |draft| draft.lift)
     }
 
     /// Devuelve si había algo seleccionado con el ratón.
@@ -794,18 +915,13 @@ impl Screen {
         links: &Links,
         results: Option<&[(GridPoint, GridPoint)]>,
         appearance: &Appearance,
-        focused: bool,
+        shape: CursorShape,
     ) -> Self {
         let palette = &appearance.palette;
         let offset = content.display_offset as i32;
         let row_of = |point: GridPoint| (point.line.0 + offset) as usize;
         let cursor_point = content.cursor.point;
         let cursor_color = palette.resolve(AnsiColor::Named(NamedColor::Cursor), content.colors);
-        let shape = match content.cursor.shape {
-            CursorShape::Hidden => CursorShape::Hidden,
-            _ if !focused => CursorShape::HollowBlock,
-            shape => shape,
-        };
 
         let mut runs: Vec<Run> = Vec::new();
         let mut separators = Vec::new();
@@ -885,6 +1001,21 @@ impl Screen {
         }
     }
 
+    /// Sube todo unas filas. Lo que sale por arriba deja de verse.
+    fn lift(&mut self, rows: i32) {
+        let rows = usize::try_from(rows).unwrap_or(0);
+        self.runs.retain_mut(|run| {
+            let visible = run.row >= rows;
+            run.row = run.row.saturating_sub(rows);
+            visible
+        });
+        self.separators.retain_mut(|row| {
+            let visible = *row >= rows;
+            *row = row.saturating_sub(rows);
+            visible
+        });
+    }
+
     /// Columna en la que acaba el texto de una fila.
     fn row_end(&self, row: i32) -> usize {
         self.runs
@@ -893,6 +1024,15 @@ impl Screen {
             .map(|run| run.column + run.columns)
             .max()
             .unwrap_or(0)
+    }
+}
+
+/// Sin el foco, el cursor se ve hueco.
+fn shape_in(shape: CursorShape, focused: bool) -> CursorShape {
+    match shape {
+        CursorShape::Hidden => CursorShape::Hidden,
+        _ if !focused => CursorShape::HollowBlock,
+        shape => shape,
     }
 }
 

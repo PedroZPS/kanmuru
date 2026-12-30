@@ -6,6 +6,7 @@ mod blur;
 mod commands;
 mod config;
 mod copy_button;
+mod editor;
 mod files;
 mod fonts;
 mod input;

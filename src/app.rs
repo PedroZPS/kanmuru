@@ -811,6 +811,7 @@ impl App {
             directory: directory.or_else(starting_folder),
             cursor: self.config.cursor,
             env: self.shell_integration(),
+            editor: self.config.editor,
         };
         match Terminal::spawn_or_default(launch) {
             Ok(((terminal, events), failure)) => {

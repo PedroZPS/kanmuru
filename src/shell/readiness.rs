@@ -5,7 +5,11 @@
 use std::process::Command;
 use std::thread;
 
+use alacritty_terminal::event::WindowSize;
+use alacritty_terminal::term::cell::{Cell, Flags};
+
 use super::integration::tests::{Home, Opened, QUIET};
+use crate::editor::{Action, Motion};
 
 /// Tiempo de sobra para que un programa arranque y cambie la pantalla.
 const SETTLE: u64 = 400;
@@ -28,6 +32,21 @@ fn bash_is_supported() -> bool {
         .args(["-c", "((BASH_VERSINFO[0] * 100 + BASH_VERSINFO[1] >= 501))"])
         .status()
         .is_ok_and(|status| status.success())
+}
+
+/// Como si se escribiera en el editor propio y se pulsara Enter.
+fn submit(opened: &Opened, command: &str) -> bool {
+    let editing = opened.terminal.is_editing();
+    if editing {
+        write(opened, command);
+        opened.terminal.submit();
+    }
+    editing
+}
+
+fn write(opened: &Opened, text: &str) {
+    let action = Action::Insert(text.to_owned());
+    opened.terminal.edit_draft(|editor| editor.apply(action));
 }
 
 fn ready(opened: &mut Opened, when: &str) {
@@ -54,15 +73,90 @@ fn runs_commands(shell: &str) {
     for (command, output) in [
         ("echo ñ-'uno dos'".to_owned(), "ñ-uno dos"),
         ("echo tres\necho cuatro".to_owned(), "\ncuatro"),
+        ("  echo con espacio".to_owned(), "\ncon espacio"),
         ("false".to_owned(), ""),
     ] {
-        assert!(opened.terminal.submit(&command), "{command}");
-        assert!(!opened.terminal.submit("echo otra"), "aún no hay prompt");
+        assert!(submit(&opened, &command), "{command}");
+        assert!(!submit(&opened, "echo otra"), "aún no hay prompt");
         ready(&mut opened, &command);
         let screen = opened.terminal.screen_text();
         assert!(screen.contains(output), "{command}\n{screen}");
         assert!(!screen.contains("otra"), "{screen}");
     }
+    // zsh invierte los colores de lo pegado, y no debe quedarse así.
+    let inverted = opened.terminal.with_term(|term| {
+        let inverse = |cell: &Cell| cell.flags.contains(Flags::INVERSE);
+        term.grid().display_iter().any(|cell| inverse(cell.cell))
+    });
+    assert!(!inverted, "{}", opened.terminal.screen_text());
+}
+
+/// Lo que aún no hace el editor propio lo termina el shell, sin perder nada.
+fn finishes_the_line(shell: &str) {
+    let Some((home, mut opened)) = open(shell, "hand") else {
+        return;
+    };
+    let shows = |opened: &mut Opened, text: &str| {
+        opened.wait(text, |terminal| terminal.screen_text().contains(text));
+    };
+
+    write(&opened, "echo uno dos");
+    for _ in 0..4 {
+        let left = Action::Move(Motion::Left);
+        opened.terminal.edit_draft(|editor| editor.apply(left));
+    }
+    opened.terminal.hand_over(b"X");
+    shows(&mut opened, "❯ echo unoX dos");
+    never_ready(&mut opened, "con la línea en el shell");
+    opened.terminal.type_input(b"\r".to_vec());
+    ready(&mut opened, "al terminar la línea");
+    shows(&mut opened, "\nunoX dos");
+
+    home.write("carpeta/unico.txt", "");
+    let folder = home.path().join("carpeta");
+    write(&opened, &format!("echo {}/uni", folder.display()));
+    opened.terminal.hand_over(b"\t");
+    shows(&mut opened, "unico.txt");
+    opened.terminal.type_input(b"\r".to_vec());
+    ready(&mut opened, "al completar");
+
+    opened.terminal.hand_over(b"\x1b[A");
+    opened.wait("no sale el historial", |terminal| {
+        terminal.screen_text().matches("/unico.txt").count() == 3
+    });
+}
+
+/// Mientras se escribe, el shell puede borrar la pantalla o cambiar de tamaño, y
+/// un programa de fondo escribir encima.
+fn keeps_what_is_being_written(shell: &str) {
+    let Some((_home, mut opened)) = open(shell, "keep") else {
+        return;
+    };
+    assert!(submit(&opened, "sh -c 'sleep 0.6; echo de fondo' &"));
+    ready(&mut opened, "con un programa de fondo");
+    write(&opened, "echo a");
+    opened.wait("no sale lo de fondo", |terminal| {
+        terminal.screen_text().contains("❯ de fondo")
+    });
+    opened.rest(100);
+    assert!(opened.terminal.is_editing(), "con algo escrito encima");
+
+    opened.terminal.type_input(vec![0x0c]);
+    opened.rest(SETTLE);
+    ready(&mut opened, "al borrar la pantalla");
+    opened.terminal.resize(WindowSize {
+        num_cols: 60,
+        num_lines: 20,
+        cell_width: 8,
+        cell_height: 16,
+    });
+    opened.rest(SETTLE);
+    assert!(opened.terminal.is_editing(), "con otro tamaño");
+    write(&opened, "b");
+    opened.terminal.submit();
+    opened.wait("no se ejecuta", |terminal| {
+        terminal.screen_text().contains("\nab")
+    });
 }
 
 /// Casi todo es esperar, así que se reparten entre varias sesiones a la vez.
@@ -101,7 +195,7 @@ fn check_programs(shell: &str, session: &str, programs: &[(&str, &str)]) {
         // notar que hay algo en marcha.
         for noticed in [true, false] {
             if noticed {
-                assert!(opened.terminal.submit(program), "{program}");
+                assert!(submit(&opened, program), "{program}");
             } else {
                 opened.terminal.write(format!("{program}\r").into_bytes());
                 opened.rest(SETTLE);
@@ -118,14 +212,14 @@ fn waits_for_an_empty_line(shell: &str) {
     let Some((_home, mut opened)) = open(shell, "line") else {
         return;
     };
-    assert!(opened.terminal.submit("echo 'sin cerrar"));
+    assert!(submit(&opened, "echo 'sin cerrar"));
     opened.rest(SETTLE);
     never_ready(&mut opened, "con una comilla abierta");
     opened.terminal.type_input(b"'\r".to_vec());
     ready(&mut opened, "al cerrar la comilla");
 
     // Lo que se teclea con un programa en marcha aparece en el prompt siguiente.
-    assert!(opened.terminal.submit("sleep 0.5"));
+    assert!(submit(&opened, "sleep 0.5"));
     opened.terminal.type_input(b"abc".to_vec());
     opened.wait("no sale lo tecleado antes", |terminal| {
         terminal.screen_text().contains("❯ abc")
@@ -146,6 +240,16 @@ macro_rules! for_shell {
             #[test]
             fn leaves_other_programs_alone() {
                 super::leaves_other_programs_alone($shell, $own);
+            }
+
+            #[test]
+            fn finishes_the_line() {
+                super::finishes_the_line($shell);
+            }
+
+            #[test]
+            fn keeps_what_is_being_written() {
+                super::keeps_what_is_being_written($shell);
             }
 
             #[test]

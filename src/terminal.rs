@@ -1,4 +1,4 @@
-use std::cell::RefCell;
+use std::cell::{Ref, RefCell};
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::path::PathBuf;
@@ -20,6 +20,7 @@ use iced::futures::channel::mpsc::{self, UnboundedReceiver, UnboundedSender};
 
 use crate::commands::{self, CommandBlock, Finished};
 use crate::config::Cursor;
+use crate::editor::{Action, Editor};
 use crate::input::{self, Edit};
 use crate::links;
 use crate::palette::Palette;
@@ -48,6 +49,8 @@ pub struct Launch {
     pub cursor: Cursor,
     /// Variables de entorno, además de las de siempre.
     pub env: Vec<(String, String)>,
+    /// Escribir los comandos en el editor propio, y no en la línea del shell.
+    pub editor: bool,
 }
 
 pub type Spawned = (Terminal, UnboundedReceiver<Event>);
@@ -86,6 +89,10 @@ pub struct Terminal {
     /// Prompt en el que ya se ha pulsado Enter: hasta el siguiente, lo que se
     /// escriba es para el programa en marcha.
     used_prompt: RefCell<Option<String>>,
+    has_editor: bool,
+    editor: RefCell<Editor>,
+    /// Prompt en el que se empezó lo que hay en el editor.
+    draft_prompt: RefCell<Option<String>>,
 }
 
 impl Terminal {
@@ -147,6 +154,9 @@ impl Terminal {
             search: None,
             redraw_pending,
             used_prompt: RefCell::new(None),
+            has_editor: launch.editor,
+            editor: RefCell::default(),
+            draft_prompt: RefCell::default(),
         };
         Ok((terminal, events))
     }
@@ -213,6 +223,7 @@ impl Terminal {
             program: Some("sleep".to_owned()),
             args: vec!["60".to_owned()],
             directory: Some(PathBuf::from("/usr")),
+            editor: true,
             ..Launch::default()
         })
         .unwrap();
@@ -365,23 +376,78 @@ impl Terminal {
     }
 
     /// Si el shell espera un comando y la línea está vacía. Ante la duda, no.
-    #[cfg_attr(not(test), allow(dead_code, reason = "lo usará el editor propio"))]
     pub fn awaits_command(&self) -> bool {
         self.with_term(commands::empty_prompt)
-            .is_some_and(|prompt| self.used_prompt.borrow().as_ref() != Some(&prompt))
+            .is_some_and(|prompt| self.is_unused(&prompt))
     }
 
-    /// Ejecuta un comando en el shell, como si se hubiera escrito en su línea.
-    /// Devuelve `false`, sin enviar nada, si el shell no lo espera.
-    #[cfg_attr(not(test), allow(dead_code, reason = "lo usará el editor propio"))]
-    pub fn submit(&self, command: &str) -> bool {
-        if !self.awaits_command() {
+    fn is_unused(&self, prompt: &str) -> bool {
+        self.used_prompt.borrow().as_deref() != Some(prompt)
+    }
+
+    /// Si lo que se teclea es para el editor propio, y no para el shell o el
+    /// programa en marcha.
+    pub fn is_editing(&self) -> bool {
+        self.has_editor && (self.awaits_command() || self.keeps_draft())
+    }
+
+    /// Con algo a medio escribir, se sigue en el mismo prompt aunque el shell lo
+    /// esté redibujando o un programa de fondo haya escrito encima. Si no, la
+    /// mitad del comando acabaría en cada sitio.
+    fn keeps_draft(&self) -> bool {
+        if self.editor.borrow().is_empty() {
             return false;
         }
-        let mut bytes = input::encode_paste(command, true);
+        let (mode, prompt) = self.with_term(|term| (*term.mode(), commands::last_prompt(term)));
+        mode.contains(TermMode::BRACKETED_PASTE)
+            && !mode.contains(TermMode::ALT_SCREEN)
+            && prompt.is_some_and(|prompt| {
+                self.is_unused(&prompt) && self.draft_prompt.borrow().as_ref() == Some(&prompt)
+            })
+    }
+
+    pub fn editor(&self) -> Ref<'_, Editor> {
+        self.editor.borrow()
+    }
+
+    /// Cambia lo que se escribe en el editor propio. Solo si `is_editing`.
+    pub fn edit_draft<T>(&self, change: impl FnOnce(&mut Editor) -> T) -> T {
+        let prompt = {
+            let mut term = self.term.lock();
+            term.scroll_display(Scroll::Bottom);
+            term.selection = None;
+            commands::last_prompt(&term)
+        };
+        self.draft_prompt.replace(prompt);
+        change(&mut self.editor.borrow_mut())
+    }
+
+    /// Ejecuta en el shell lo escrito en el editor propio.
+    pub fn submit(&self) {
+        let mut bytes = input::encode_line(&self.editor.borrow_mut().take());
         bytes.push(b'\r');
         self.type_input(bytes);
-        true
+    }
+
+    /// Pasa lo escrito a la línea del shell, con el cursor en el mismo sitio, y
+    /// después una tecla. Hasta el prompt siguiente se sigue en el shell.
+    pub fn hand_over(&self, key: &[u8]) {
+        let (after, line) = {
+            let mut editor = self.editor.borrow_mut();
+            let after = editor.text()[editor.cursor()..].chars().count();
+            (after, editor.take())
+        };
+        let mut bytes = input::encode_line(&line);
+        let left: &[u8] = if self.mode().contains(TermMode::APP_CURSOR) {
+            b"\x1bOD"
+        } else {
+            b"\x1b[D"
+        };
+        bytes.extend(left.repeat(after));
+        bytes.extend(key);
+        self.used_prompt
+            .replace(self.with_term(commands::last_prompt));
+        self.type_input(bytes);
     }
 
     /// Edita la línea que se escribe, si el shell sabe hacerlo.
@@ -392,6 +458,9 @@ impl Terminal {
     }
 
     pub fn paste(&self, text: &str) {
+        if self.is_editing() {
+            return self.edit_draft(|editor| editor.apply(Action::Insert(text.to_owned())));
+        }
         let bracketed = self.mode().contains(TermMode::BRACKETED_PASTE);
         self.type_input(input::encode_paste(text, bracketed));
     }
@@ -426,6 +495,7 @@ impl Terminal {
     }
 
     pub fn start_selection(&self, kind: SelectionType, point: Point, side: Side) {
+        self.editor.borrow_mut().apply(Action::Unselect);
         self.term.lock().selection = Some(Selection::new(kind, point, side));
     }
 

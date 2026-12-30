@@ -23,6 +23,8 @@ serde = { version = "1.0.230", features = ["derive"] }
 toml = "1.2.3"
 toml_edit = "0.25.22"
 ttf-parser = "0.25"
+unicode-segmentation = "1.14"
+unicode-width = "0.2"
 
 [dev-dependencies]
 # Para dibujar la ventana en los tests y compararla con las capturas.
