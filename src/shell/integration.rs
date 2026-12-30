@@ -60,29 +60,28 @@ fn prepare_in(
     let text = folder
         .to_str()
         .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidFilename))?;
-    let (name, value, saved) = match program.file_name().and_then(|name| name.to_str()) {
+    let variables = match program.file_name().and_then(|name| name.to_str()) {
         Some("zsh") => {
-            let old = variable("ZDOTDIR");
-            ("ZDOTDIR", format!("{text}/zsh"), ("KANMURU_ZDOTDIR", old))
+            // El suyo, para que `.zshenv` lo devuelva a su sitio.
+            let old = variable("ZDOTDIR").map(|old| ("KANMURU_ZDOTDIR", old));
+            [("ZDOTDIR", format!("{text}/zsh"))]
+                .into_iter()
+                .chain(old)
+                .collect()
         }
         Some("fish") => {
-            let old = variable("XDG_DATA_DIRS").filter(|folders| !folders.is_empty());
-            // Lo que se usa cuando no está definida.
-            let folders = old.as_deref().unwrap_or("/usr/local/share:/usr/share");
-            (
-                "XDG_DATA_DIRS",
-                format!("{text}:{folders}"),
-                ("KANMURU_DATA_DIRS", old),
-            )
+            let others = variable("XDG_DATA_DIRS")
+                .filter(|folders| !folders.is_empty())
+                // Lo que se usa cuando no está definida.
+                .unwrap_or_else(|| "/usr/local/share:/usr/share".to_owned());
+            vec![("XDG_DATA_DIRS", format!("{text}:{others}"))]
         }
         _ => return Ok(Vec::new()),
     };
     write_files(folder)?;
-
-    let (saved_name, old) = saved;
-    Ok([(name, Some(value)), (saved_name, old)]
+    Ok(variables
         .into_iter()
-        .filter_map(|(name, value)| Some((name.to_owned(), value?)))
+        .map(|(name, value)| (name.to_owned(), value))
         .collect())
 }
 
@@ -165,6 +164,10 @@ mod tests {
         }
     }
 
+    /// El zsh de Debian y Ubuntu activa el autocompletado por su cuenta, y puede
+    /// pararse a preguntar por los permisos de las carpetas del equipo.
+    const QUIET: &str = "skip_global_compinit=1\n";
+
     impl Drop for Home {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.0);
@@ -174,7 +177,7 @@ mod tests {
     #[test]
     fn zsh_gets_the_prompt_and_keeps_the_user_files() {
         let home = Home::new("zsh");
-        home.write(".zshenv", "FROM_ENV=uno");
+        home.write(".zshenv", &format!("{QUIET}FROM_ENV=uno"));
         home.write(".zshrc", "FROM_RC=dos");
         let check = "print $FROM_ENV-$FROM_RC-$+functions[compdef]-${ZDOTDIR:t}\r";
         let expected = format!("uno-dos-1-{}", home.0.file_name().unwrap().display());
@@ -186,6 +189,7 @@ mod tests {
     #[test]
     fn zsh_respects_the_prompt_of_the_user() {
         let home = Home::new("zsh-prompt");
+        home.write(".zshenv", QUIET);
         home.write(".zshrc", "PROMPT='el mío> '");
         let check = "print $+functions[compdef]-$((40 + 2))\r";
         if let Some(screen) = home.screen("zsh", check, "1-42") {
@@ -197,11 +201,16 @@ mod tests {
     }
 
     #[test]
-    fn fish_gets_the_prompt_and_forgets_the_folder() {
+    fn fish_gets_the_prompt_and_forgets_only_its_folder() {
         let home = Home::new("fish");
         home.write("fish/config.fish", "set -g FROM_CONFIG uno");
-        let check = "echo $FROM_CONFIG-(set -q XDG_DATA_DIRS; echo $status)\r";
-        if let Some(screen) = home.screen("fish", check, "uno-1") {
+        home.write(
+            "fish/conf.d/flatpak.fish",
+            "set -gx XDG_DATA_DIRS \"$XDG_DATA_DIRS:/flatpak\"",
+        );
+        let check = "echo \"$FROM_CONFIG $XDG_DATA_DIRS\"\r";
+        let expected = "uno /usr/local/share:/usr/share:/flatpak";
+        if let Some(screen) = home.screen("fish", check, expected) {
             assert!(screen.contains('❯'), "{screen}");
         }
     }
