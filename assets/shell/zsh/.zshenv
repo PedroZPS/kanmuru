@@ -7,6 +7,9 @@ else
     unset ZDOTDIR
 fi
 _kanmuru_folder=${${(%):-%x}:A:h}
+# Donde Kanmuru pregunta cómo sigue un comando. No es para los demás programas.
+_kanmuru_asks=$KANMURU_ASKS
+unset KANMURU_ASKS
 
 # Con el primer prompt, cuando ya se ha leído todo lo del usuario.
 _kanmuru_load() {
@@ -19,6 +22,7 @@ _kanmuru_load() {
     ((${defaults[(Ie)$PROMPT]})) && source $_kanmuru_folder/prompt.zsh
     ((${+_terminal_edits})) || source $_kanmuru_folder/editing.zsh
     source $_kanmuru_folder/completion.zsh
+    [[ -n $_kanmuru_asks ]] && source $_kanmuru_folder/complete.zsh
     unset _kanmuru_folder
 
     # zsh ya está recorriendo la lista: lo recién añadido esperaría al siguiente.

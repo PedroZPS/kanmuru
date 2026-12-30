@@ -4,6 +4,7 @@ use alacritty_terminal::grid::Dimensions;
 use alacritty_terminal::vte::ansi::{Color as AnsiColor, CursorShape, NamedColor};
 
 use super::{Appearance, Cursor, Pointer, Run, Style, shape_in};
+use crate::commands;
 use crate::editor::layout::{Layout, Letter};
 use crate::terminal::Terminal;
 
@@ -27,7 +28,7 @@ impl Draft {
             let grid = term.grid();
             let lines = term.screen_lines() as i32;
             (
-                grid.cursor.point,
+                commands::writing_from(term),
                 term.columns(),
                 lines,
                 grid.display_offset() as i32,
@@ -53,6 +54,15 @@ impl Draft {
     pub fn cursor(&self) -> (i32, usize) {
         let (row, column) = self.layout.cursor;
         (self.top + row as i32, column)
+    }
+
+    /// Columna en la que está una letra. La del cursor, si están en filas distintas.
+    pub fn column_of(&self, position: usize) -> usize {
+        let (row, column) = self.layout.cursor;
+        let mut letters = self.layout.letters.iter();
+        letters
+            .find(|letter| letter.range.start == position && letter.row == row)
+            .map_or(column, |letter| letter.column)
     }
 
     /// Sitio del texto que se señala, si se señala lo que se está escribiendo.

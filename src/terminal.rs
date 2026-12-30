@@ -20,7 +20,8 @@ use iced::futures::channel::mpsc::{self, UnboundedReceiver, UnboundedSender};
 
 use crate::commands::{self, CommandBlock, Finished};
 use crate::config::Cursor;
-use crate::editor::highlight::{Kind, Span, highlight};
+use crate::editor::completion::{self, Candidate, Menu};
+use crate::editor::highlight::{self, Kind, Span, highlight};
 use crate::editor::{self, Action, Editor, Motion};
 use crate::history::{self, Walk};
 use crate::input::{self, Edit};
@@ -28,6 +29,7 @@ use crate::links;
 use crate::palette::Palette;
 use crate::shell::Shell;
 use crate::shell::names::{Names, Past};
+use crate::shell::questions::{self, Answer, Questions};
 
 pub use alacritty_terminal::event::Event;
 
@@ -107,6 +109,11 @@ pub struct Terminal {
     editor: RefCell<Editor>,
     /// Prompt en el que se empezó lo que hay en el editor.
     draft_prompt: RefCell<Option<String>>,
+    /// Nada, si no se usa el editor propio.
+    questions: Option<Questions>,
+    /// Prompt en el que se ha preguntado algo al shell.
+    asked_prompt: RefCell<Option<String>>,
+    menu: RefCell<Option<Menu>>,
 }
 
 impl Terminal {
@@ -146,12 +153,19 @@ impl Terminal {
         let term = Term::new(options(launch.cursor), &GridSize(size), listener.clone());
         let term = Arc::new(FairMutex::new(term));
 
+        // Sin ella, `Tab` pasa la línea al shell.
+        let questions = launch.editor.as_ref().and_then(|_| Questions::new().ok());
+        let asks = questions.as_ref().and_then(Questions::variable);
         let options = tty::Options {
             shell: launch
                 .program
                 .map(|program| tty::Shell::new(program, launch.args)),
             working_directory: launch.directory,
-            env: shell_env().into_iter().chain(launch.env).collect(),
+            env: shell_env()
+                .into_iter()
+                .chain(launch.env)
+                .chain(asks)
+                .collect(),
             ..Default::default()
         };
         let pty = tty::new(&options, size, 0)?;
@@ -176,6 +190,9 @@ impl Terminal {
             names_prompt: RefCell::default(),
             editor: RefCell::default(),
             draft_prompt: RefCell::default(),
+            questions,
+            asked_prompt: RefCell::default(),
+            menu: RefCell::default(),
         };
         Ok((terminal, events))
     }
@@ -202,6 +219,10 @@ impl Terminal {
                 self.write(reply(color).into_bytes());
             }
             Event::Title(title) if self.names.borrow_mut().learn(&title) => {
+                return Update::Output;
+            }
+            Event::Title(title) if Questions::is_answer(&title) => {
+                self.receive(&title);
                 return Update::Output;
             }
             Event::Title(title) => return Update::Title(Some(title)),
@@ -264,6 +285,17 @@ impl Terminal {
     #[cfg(test)]
     pub fn recorded(&self) -> Vec<String> {
         self.history.as_ref().unwrap().borrow().entries().to_vec()
+    }
+
+    /// Como si el shell contestara esto sobre la palabra que se escribe.
+    #[cfg(test)]
+    pub fn offer(&self, start: usize, options: &[(&str, &str)]) {
+        let word = self.editor().text()[start..].to_owned();
+        let candidate = |(text, note): &(&str, &str)| Candidate {
+            text: (*text).to_owned(),
+            note: (*note).to_owned(),
+        };
+        self.open_menu(start, &word, options.iter().map(candidate).collect());
     }
 
     #[cfg(test)]
@@ -403,7 +435,7 @@ impl Terminal {
             term.scroll_display(Scroll::Bottom);
             term.selection = None;
             if bytes.contains(&b'\r') || bytes.contains(&b'\n') {
-                let prompt = commands::last_prompt(&term);
+                let prompt = self.prompt(&term);
                 let new = prompt
                     .as_deref()
                     .is_some_and(|prompt| self.is_unused(prompt));
@@ -414,6 +446,10 @@ impl Terminal {
                 self.used_prompt.replace(prompt);
             }
         }
+        // Si el shell no llega a contestar, que no afecte a los comandos siguientes.
+        if let Some(questions) = &self.questions {
+            questions.forget();
+        }
         self.write(bytes);
     }
 
@@ -421,6 +457,21 @@ impl Terminal {
     pub fn awaits_command(&self) -> bool {
         self.with_term(commands::empty_prompt)
             .is_some_and(|prompt| self.is_unused(&prompt))
+    }
+
+    /// Prompt en el que se está. Mientras el shell piensa cómo sigue un comando es
+    /// el mismo, aunque bash lo borre y lo vuelva a dibujar.
+    fn prompt(&self, term: &Term<Listener>) -> Option<String> {
+        if self.is_asking() {
+            self.asked_prompt.borrow().clone()
+        } else {
+            commands::last_prompt(term)
+        }
+    }
+
+    /// Si falta que el shell conteste a una pregunta.
+    pub fn is_asking(&self) -> bool {
+        self.questions.as_ref().is_some_and(Questions::is_waiting)
     }
 
     fn is_unused(&self, prompt: &str) -> bool {
@@ -440,8 +491,10 @@ impl Terminal {
         if self.editor.borrow().is_empty() {
             return false;
         }
-        let (mode, prompt) = self.with_term(|term| (*term.mode(), commands::last_prompt(term)));
-        mode.contains(TermMode::BRACKETED_PASTE)
+        let (mode, prompt) = self.with_term(|term| (*term.mode(), self.prompt(term)));
+        // fish lo quita mientras piensa la respuesta.
+        let asked = prompt.is_some() && *self.asked_prompt.borrow() == prompt;
+        (asked || mode.contains(TermMode::BRACKETED_PASTE))
             && !mode.contains(TermMode::ALT_SCREEN)
             && prompt.is_some_and(|prompt| {
                 self.is_unused(&prompt) && self.draft_prompt.borrow().as_ref() == Some(&prompt)
@@ -458,14 +511,198 @@ impl Terminal {
             let mut term = self.term.lock();
             term.scroll_display(Scroll::Bottom);
             term.selection = None;
-            commands::last_prompt(&term)
+            self.prompt(&term)
         };
         self.draft_prompt.replace(prompt);
-        change(&mut self.editor.borrow_mut())
+        let result = change(&mut self.editor.borrow_mut());
+        self.update_menu();
+        result
+    }
+
+    pub fn menu(&self) -> Ref<'_, Option<Menu>> {
+        self.menu.borrow()
+    }
+
+    pub fn change_menu(&self, change: impl FnOnce(&mut Menu)) {
+        if let Some(menu) = self.menu.borrow_mut().as_mut() {
+            change(menu);
+        }
+    }
+
+    pub fn close_menu(&self) {
+        self.menu.take();
+    }
+
+    fn update_menu(&self) {
+        let editor = self.editor();
+        let mut menu = self.menu.borrow_mut();
+        let useful = editor.selection().is_none()
+            && menu
+                .as_mut()
+                .is_some_and(|menu| menu.follow(&editor.text()[..editor.cursor()]));
+        if !useful {
+            *menu = None;
+        }
+    }
+
+    /// Termina la palabra o abre el menú con las maneras de hacerlo. Los comandos se
+    /// buscan aquí, para que salgan igual en todos los shells; lo demás se pregunta
+    /// al shell, que contesta después. Devuelve si se puede.
+    pub fn complete(&self) -> bool {
+        self.refresh_names();
+        let (before, last) = {
+            let (editor, names) = (self.editor(), self.names.borrow());
+            let before = editor.text()[..editor.cursor()].to_owned();
+            let last = highlight::last_word(&before, &*names);
+            (before, last)
+        };
+        let Some(last) = last.filter(|_| !before.trim().is_empty()) else {
+            return true;
+        };
+        let word = &before[last.start..];
+        if last.names_command
+            && !word.contains(['/', '~'])
+            && let Some(commands) = self.names.borrow().commands_from(word)
+        {
+            // El que más se usa suele ser el último que se usó.
+            let recent = self.recent_command(word);
+            let (first, others): (Vec<_>, Vec<_>) = commands
+                .into_iter()
+                .partition(|name| Some(name) == recent.as_ref());
+            let candidate = |text| Candidate {
+                text,
+                note: String::new(),
+            };
+            let candidates = first.into_iter().chain(others).map(candidate).collect();
+            self.open_menu(last.start, word, candidates);
+            return true;
+        }
+
+        let prompt = self.with_term(|term| self.prompt(term));
+        let asked = self
+            .questions
+            .as_ref()
+            .map(|questions| questions.ask(&before, last.command));
+        let Some(Ok(new)) = asked else {
+            return false;
+        };
+        if new {
+            self.asked_prompt.replace(prompt);
+            self.write(questions::KEY.to_vec());
+        }
+        true
+    }
+
+    /// Lo que contesta el shell, si aún sirve para lo que hay escrito.
+    fn receive(&self, title: &str) {
+        let answered = self
+            .questions
+            .as_ref()
+            .and_then(|questions| questions.answers(title));
+        let Some((before, answers)) = answered else {
+            return;
+        };
+        let last = {
+            let editor = self.editor();
+            if editor.text()[..editor.cursor()] != before || !self.is_editing() {
+                return;
+            }
+            highlight::last_word(&before, &*self.names.borrow())
+        };
+        let Some(last) = last else {
+            return;
+        };
+        let word = &before[last.start..];
+        let candidates = answers
+            .into_iter()
+            .filter_map(|answer| self.candidate(answer, word))
+            .collect();
+        self.open_menu(last.start, word, candidates);
+    }
+
+    /// Un shell sustituye la palabra entera y otro solo el final: aquí, siempre
+    /// entera. Las carpetas acaban en barra, y lo oculto solo sale si se pide.
+    fn candidate(&self, answer: Answer, word: &str) -> Option<Candidate> {
+        let kept = answer.replaces.map_or(0, |letters| {
+            let mut ends = word.char_indices().rev().map(|(start, _)| start);
+            letters
+                .checked_sub(1)
+                .map_or(word.len(), |last| ends.nth(last).unwrap_or(0))
+        });
+        let mut text = format!("{}{}", &word[..kept], answer.text);
+        if answer.is_file {
+            let name = |path: &str| path.rfind('/').map_or(0, |slash| slash + 1);
+            let hidden = text[name(text.trim_end_matches('/'))..].starts_with('.');
+            if hidden && !word[name(word)..].starts_with('.') {
+                return None;
+            }
+            let path = highlight::unquoted(&text);
+            if !text.ends_with('/') && path.is_some_and(|path| self.names.borrow().is_folder(&path))
+            {
+                text.push('/');
+            }
+        }
+        Some(Candidate {
+            text,
+            note: answer.note,
+        })
+    }
+
+    /// Si solo hay una manera, se escribe sin preguntar.
+    fn open_menu(&self, start: usize, word: &str, candidates: Vec<Candidate>) {
+        let Some(menu) = Menu::new(start, word, candidates) else {
+            return self.close_menu();
+        };
+        if let Some(only) = menu.only() {
+            let text = only.text.clone();
+            return self.finish_word(start, &text);
+        }
+        let common = menu.common().map(str::to_owned);
+        self.menu.replace(Some(menu));
+        if let Some(common) = common {
+            self.edit_draft(|editor| editor.apply(Action::Complete(start, common)));
+        }
+    }
+
+    /// Escribe lo elegido en el menú. Devuelve si faltaba algo por escribir.
+    pub fn accept_choice(&self) -> bool {
+        let Some(menu) = self.menu.take() else {
+            return false;
+        };
+        let Some(chosen) = menu.selected() else {
+            return false;
+        };
+        let written = {
+            let editor = self.editor();
+            editor.text().get(menu.start()..editor.cursor()) == Some(chosen.text.as_str())
+        };
+        if !written {
+            self.finish_word(menu.start(), &chosen.text);
+        }
+        !written
+    }
+
+    fn finish_word(&self, start: usize, word: &str) {
+        self.close_menu();
+        let mut text = completion::finished(word);
+        self.edit_draft(|editor| {
+            if editor.text()[editor.cursor()..].starts_with(' ') {
+                text.truncate(text.trim_end_matches(' ').len().max(word.len()));
+            }
+            editor.apply(Action::Complete(start, text));
+        });
+    }
+
+    /// El último comando que se usó de los que empiezan así.
+    fn recent_command(&self, start: &str) -> Option<String> {
+        let history = self.history.as_ref()?.borrow();
+        let rest = history.suggest(start)?.split_whitespace().next()?;
+        Some(format!("{start}{rest}"))
     }
 
     /// Ejecuta en el shell lo escrito en el editor propio.
     pub fn submit(&self) {
+        self.close_menu();
         let command = self.editor.borrow_mut().take();
         let mut bytes = input::encode_line(&command);
         bytes.push(b'\r');
@@ -497,12 +734,17 @@ impl Terminal {
 
     /// Colores de lo que hay en el editor propio.
     pub fn draft_colors(&self) -> Vec<Span> {
-        let prompt = self.with_term(commands::last_prompt);
+        self.refresh_names();
+        highlight(self.editor().text(), &*self.names.borrow())
+    }
+
+    /// Con cada prompt, la carpeta puede ser otra.
+    fn refresh_names(&self) {
+        let prompt = self.with_term(|term| self.prompt(term));
         if *self.names_prompt.borrow() != prompt {
             self.names.borrow_mut().arrive_at(self.directory());
             self.names_prompt.replace(prompt);
         }
-        highlight(self.editor().text(), &*self.names.borrow())
     }
 
     /// Los comandos ya ejecutados que se ven, por trozos y con su color: cada shell
@@ -557,7 +799,9 @@ impl Terminal {
         let editor = self.editor();
         let text = editor.text();
         let at_end = editor.cursor() == text.len() && editor.selection().is_none();
-        if !at_end || self.walk.borrow().is_showing(text) {
+        // Con el menú abierto confundiría: ya propone cómo seguir.
+        let choosing = self.menu.borrow().is_some();
+        if !at_end || choosing || self.walk.borrow().is_showing(text) {
             return None;
         }
         let history = self.history.as_ref()?.borrow();
@@ -580,6 +824,7 @@ impl Terminal {
     /// Pasa lo escrito a la línea del shell, con el cursor en el mismo sitio, y
     /// después una tecla. Hasta el prompt siguiente se sigue en el shell.
     pub fn hand_over(&self, key: &[u8]) {
+        self.close_menu();
         let (after, line) = {
             let mut editor = self.editor.borrow_mut();
             let after = editor.text()[editor.cursor()..].chars().count();
@@ -594,7 +839,7 @@ impl Terminal {
         bytes.extend(left.repeat(after));
         bytes.extend(key);
         self.used_prompt
-            .replace(self.with_term(commands::last_prompt));
+            .replace(self.with_term(|term| self.prompt(term)));
         self.type_input(bytes);
 
         self.unrecorded.set(!line.starts_with(' '));

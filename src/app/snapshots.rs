@@ -292,6 +292,85 @@ fn a_suggestion_is_shown_in_gray() {
     check("suggestion", &app);
 }
 
+const BRANCHES: [(&str, &str); 10] = [
+    ("main", "rama local"),
+    ("editor-fase-4", "rama local"),
+    (
+        "ñandú/日本",
+        "con letras anchas y una nota tan larga que no cabe entera en el menú",
+    ),
+    (
+        "una-rama-con-un-nombre-que-no-cabe-en-la-columna",
+        "rama remota",
+    ),
+    ("a", ""),
+    ("b", ""),
+    ("c", ""),
+    ("d", ""),
+    ("e", ""),
+    ("f", ""),
+];
+
+#[test]
+fn tab_opens_a_menu_next_to_the_word() {
+    let app = waiting_app();
+    let write = Action::Insert("git switch ".to_owned());
+    terminal(&app).edit_draft(|editor| editor.apply(write));
+    terminal(&app).offer(11, &BRANCHES);
+    terminal(&app).change_menu(|menu| menu.step(true));
+    check("menu", &app);
+}
+
+#[test]
+fn the_menu_is_used_with_the_keyboard_and_the_mouse() {
+    let app = waiting_app();
+    let names = "terminal:shell;/nada;girar git gitk".to_owned();
+    terminal(&app).handle(Event::Title(names), &app.appearance.palette);
+    let mut copied = Copied::default();
+    let mut after = |events: &[iced::Event], mouse| {
+        send(&app, events, mouse, &mut copied);
+        let terminal = terminal(&app);
+        (
+            terminal.editor().text().to_owned(),
+            terminal.menu().is_some(),
+        )
+    };
+    let shown = |text: &str, menu| (text.to_owned(), menu);
+    let named = |key| press(Key::Named(key), Modifiers::empty());
+    let nowhere = iced::Point::ORIGIN;
+
+    assert_eq!(after(&[named(Named::Tab)], nowhere), shown("", false));
+    let open = [letter("g"), named(Named::Tab)];
+    assert_eq!(after(&open, nowhere), shown("gi", true));
+    assert_eq!(after(&[letter("t")], nowhere), shown("git", true));
+    let last = [named(Named::ArrowDown), named(Named::Enter)];
+    assert_eq!(after(&last, nowhere), shown("gitk ", false));
+
+    let again = [letter("; ".trim()), letter("g"), named(Named::Tab)];
+    assert_eq!(after(&again, nowhere), shown("gitk ;gi", true));
+    assert_eq!(
+        after(&[named(Named::Escape)], nowhere),
+        shown("gitk ;gi", false)
+    );
+    assert_eq!(
+        after(&[named(Named::Tab)], nowhere),
+        shown("gitk ;gi", true)
+    );
+    // Encima del prompt, que está en la última fila: el de más abajo.
+    let click = [
+        mouse::Event::ButtonPressed(mouse::Button::Left),
+        mouse::Event::ButtonReleased(mouse::Button::Left),
+    ]
+    .map(iced::Event::Mouse);
+    let entry = iced::Point::new(90.0, WINDOW_SIZE.height - 43.0);
+    assert_eq!(after(&click, entry), shown("gitk ;gitk ", false));
+
+    // Con la palabra ya escrita, Enter ejecuta.
+    let typed = [letter(";"), letter("g"), named(Named::Tab), letter("t")];
+    assert_eq!(after(&typed, nowhere), shown("gitk ;gitk ;git", true));
+    assert_eq!(after(&[named(Named::Enter)], nowhere), shown("", false));
+}
+
 #[test]
 fn the_history_is_searched_in_a_list() {
     let mut app = app_with_history(&["ls -la", "git pull", "for a in 1\ndo\ndone", "git status"]);
