@@ -106,8 +106,9 @@ With `editor = true`, still experimental, commands are written in Kanmuru's own 
 click to place the cursor, select with the mouse or `Shift`, undo with `Ctrl+Z` (`Cmd+Z`), and add a line with
 `Shift+Enter`. Its history is shared by every window and shell, and starts with a copy of theirs: `↑` goes back
 through the commands that start like yours, `→` accepts the gray suggestion (`Alt+→`, a word) and `Ctrl+R`
-searches. A space in front keeps a command out of it. `Tab` hands the line over to the shell. It has no colors
-yet, and it needs Kanmuru's prompt.
+searches. A space in front keeps a command out of it. `Tab` hands the line over to the shell. Commands are
+colored the same in every shell, in red if they do not exist, and paths that exist are underlined. It needs
+Kanmuru's prompt.
 
 `shell_integration = false` turns the prompt and autocompletion off. If your `~/.zshrc` loaded `prompt.zsh`,
 `editing.zsh` or `completion.zsh`, remove that line.

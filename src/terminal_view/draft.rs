@@ -83,37 +83,44 @@ impl Draft {
             let color = palette.resolve(AnsiColor::Named(NamedColor::Cursor), term.colors());
             (shape_in(term.cursor_style().shape, focused), color)
         });
-        let plain = Style {
-            foreground: palette.foreground(),
-            background: None,
-            font: appearance.fonts.regular,
-            underline: None,
-            strikeout: false,
-        };
+        let of_kind =
+            |kind| terminal.with_term(|term| Style::of_command(kind, term.colors(), appearance));
+        let plain = of_kind(None);
         let block = Style {
             foreground: palette.background(),
             background: Some(color),
             ..plain
         };
 
+        let mut colors = terminal
+            .draft_colors()
+            .into_iter()
+            .map(|(range, kind)| (range, of_kind(Some(kind))))
+            .peekable();
         let editor = terminal.editor();
         let selection = editor.selection();
         let mut under_cursor = false;
         for letter in &self.layout.letters {
+            let start = letter.range.start;
+            while colors.next_if(|(range, _)| range.end <= start).is_some() {}
+            let own = colors
+                .peek()
+                .filter(|(range, _)| range.contains(&start))
+                .map_or(plain, |(_, style)| *style);
             let on_cursor = (letter.row, letter.column) == self.layout.cursor;
             let selected = selection
                 .as_ref()
-                .is_some_and(|range| range.contains(&letter.range.start));
+                .is_some_and(|range| range.contains(&start));
             let style = if on_cursor && shape == CursorShape::Block {
                 under_cursor = true;
                 block
             } else if selected {
                 Style {
                     background: Some(palette.selection()),
-                    ..plain
+                    ..own
                 }
             } else {
-                plain
+                own
             };
             self.push(runs, letter, &editor.text()[letter.range.clone()], style);
         }

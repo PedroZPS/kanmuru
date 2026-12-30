@@ -99,8 +99,9 @@ Con `editor = true`, todavía en pruebas, los comandos se escriben en un editor 
 un clic coloca el cursor, se selecciona con el ratón o con `Shift`, `Ctrl+Z` (`Cmd+Z`) deshace y `Shift+Enter`
 añade una línea. Su historial es común a todas las ventanas y shells, y empieza con una copia del de ellos: `↑`
 recorre los comandos que empiezan como el tuyo, `→` acepta la sugerencia en gris (`Alt+→`, una palabra) y
-`Ctrl+R` busca. Con un espacio delante, un comando no se guarda. `Tab` pasa la línea al shell. Aún no tiene
-colores, y necesita el prompt de Kanmuru.
+`Ctrl+R` busca. Con un espacio delante, un comando no se guarda. `Tab` pasa la línea al shell. Los comandos llevan
+los mismos colores en todos los shells, en rojo si no existen, y las rutas que existen van subrayadas. Necesita
+el prompt de Kanmuru.
 
 `shell_integration = false` quita el prompt y el autocompletado. Si en `~/.zshrc` cargabas `prompt.zsh`,
 `editing.zsh` o `completion.zsh`, quita esa línea.

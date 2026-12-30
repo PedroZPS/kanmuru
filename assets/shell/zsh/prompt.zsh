@@ -7,6 +7,7 @@ _terminal_started=
 _terminal_lines=1
 _terminal_command=
 _terminal_prompt=0
+_terminal_names=
 
 _terminal_before_command() {
     local -a lines=("${(@f)1}")
@@ -17,6 +18,15 @@ _terminal_before_command() {
     _terminal_started=$EPOCHREALTIME
 }
 
+# Lo que se puede ejecutar aquí, para que Kanmuru sepa darle color. Va como título
+# de la ventana, y se recupera el que hubiera.
+_terminal_tell_names() {
+    local names="$PATH;${(k)aliases} ${(k)functions[(I)[^_]*]} ${(k)builtins} ${(k)reswords}"
+    [[ $names != "$_terminal_names" ]] || return
+    _terminal_names=$names
+    print -rn -- $'\e[22;2t\e]2;terminal:shell;'${names//[[:cntrl:]]/ }$'\a\e[23;2t'
+}
+
 _terminal_before_prompt() {
     local exit_code=$? report=
     if [[ -n $_terminal_started ]]; then
@@ -24,6 +34,7 @@ _terminal_before_prompt() {
         report="?$_terminal_lines,$exit_code,$elapsed,$_terminal_command"
         _terminal_started=
     fi
+    _terminal_tell_names
     ((++_terminal_prompt))
     # Con psvar, el nombre de la rama nunca se interpreta como código.
     psvar[1]=$(git branch --show-current 2>/dev/null)

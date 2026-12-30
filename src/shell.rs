@@ -8,6 +8,7 @@ pub mod integration;
 mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
+pub mod names;
 #[cfg(test)]
 mod readiness;
 
