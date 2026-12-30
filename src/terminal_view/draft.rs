@@ -118,6 +118,10 @@ impl Draft {
             self.push(runs, letter, &editor.text()[letter.range.clone()], style);
         }
 
+        if focused && let Some(rest) = terminal.suggestion() {
+            under_cursor |= self.draw_suggestion(runs, &rest, terminal, plain, block, shape);
+        }
+
         let (row, column) = self.cursor();
         let row = usize::try_from(row).ok()?;
         if shape == CursorShape::Block {
@@ -138,6 +142,45 @@ impl Draft {
             shape,
             color,
         })
+    }
+
+    /// En la misma fila y, si no cabe, hasta donde llegue. Devuelve si el cursor
+    /// queda encima de su primera letra.
+    fn draw_suggestion(
+        &self,
+        runs: &mut Vec<Run>,
+        rest: &str,
+        terminal: &Terminal,
+        plain: Style,
+        block: Style,
+        shape: CursorShape,
+    ) -> bool {
+        const FAINT: f32 = 0.45;
+        const MORE: &str = "…";
+
+        let columns = terminal.with_term(|term| term.columns());
+        let (row, column) = self.layout.cursor;
+        let line = rest.lines().next().unwrap_or_default();
+        let mut letters = Layout::new(line, 0, column, columns).letters;
+        letters.retain(|letter| letter.row == 0);
+        let shown = letters.last().map_or(0, |letter| letter.range.end);
+        let last = letters.len().saturating_sub(1);
+        let faint = Style {
+            foreground: plain.foreground.scale_alpha(FAINT),
+            ..plain
+        };
+        for (index, letter) in letters.iter_mut().enumerate() {
+            let on_cursor = index == 0 && shape == CursorShape::Block;
+            let cut = index == last && shown < rest.len();
+            let text = if cut {
+                MORE
+            } else {
+                &line[letter.range.clone()]
+            };
+            letter.row = row;
+            self.push(runs, letter, text, if on_cursor { block } else { faint });
+        }
+        shape == CursorShape::Block && !letters.is_empty()
     }
 
     fn push(&self, runs: &mut Vec<Run>, letter: &Letter, text: &str, style: Style) {

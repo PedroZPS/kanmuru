@@ -119,11 +119,43 @@ fn finishes_the_line(shell: &str) {
     shows(&mut opened, "unico.txt");
     opened.terminal.type_input(b"\r".to_vec());
     ready(&mut opened, "al completar");
+}
 
-    opened.terminal.hand_over(b"\x1b[A");
-    opened.wait("no sale el historial", |terminal| {
-        terminal.screen_text().matches("/unico.txt").count() == 3
+/// Lo que se ejecuta desde la línea del shell también queda en el historial.
+fn tells_what_was_run_in_its_line(shell: &str) {
+    let Some((_home, mut opened)) = open(shell, "history") else {
+        return;
+    };
+    let run = |opened: &mut Opened, line: &str| {
+        write(opened, line);
+        opened.terminal.hand_over(b"\x05");
+        opened.rest(50);
+        opened.terminal.type_input(b"\r".to_vec());
+        ready(opened, line);
+        // Se apunta al avisar el shell de que ha escrito algo.
+        opened.rest(50);
+    };
+    run(&mut opened, "  echo privado");
+    // Lo mismo, tecleado en el shell desde el principio.
+    opened.terminal.hand_over(b" ");
+    opened.terminal.type_input(b"echo secreto".to_vec());
+    opened.wait("no se ve", |terminal| {
+        terminal.screen_text().contains("❯  echo secreto")
     });
+    opened.terminal.type_input(b"\r".to_vec());
+    ready(&mut opened, "tras el secreto");
+    opened.rest(50);
+    run(&mut opened, "echo 'ñ 100%, a;b'");
+    run(&mut opened, "echo 'uno\n  dos'");
+    assert!(submit(&opened, " echo oculto"));
+    ready(&mut opened, "tras el oculto");
+    assert!(submit(&opened, "echo fin"));
+    ready(&mut opened, "tras el último");
+    opened.rest(50);
+    assert_eq!(
+        opened.terminal.recorded(),
+        ["echo 'ñ 100%, a;b'", "echo 'uno\n  dos'", "echo fin"]
+    );
 }
 
 /// Mientras se escribe, el shell puede borrar la pantalla o cambiar de tamaño, y
@@ -245,6 +277,11 @@ macro_rules! for_shell {
             #[test]
             fn finishes_the_line() {
                 super::finishes_the_line($shell);
+            }
+
+            #[test]
+            fn tells_what_was_run_in_its_line() {
+                super::tells_what_was_run_in_its_line($shell);
             }
 
             #[test]

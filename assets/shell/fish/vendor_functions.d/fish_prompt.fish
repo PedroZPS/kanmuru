@@ -4,7 +4,7 @@
 function _kanmuru_after_command --on-event fish_postexec
     set -l code $status
     set -l lines (string split \n -- $argv[1])
-    set -g _kanmuru_next "?"(count $lines)",$code,$CMD_DURATION"
+    set -g _kanmuru_next "?"(count $lines)",$code,$CMD_DURATION,"(string escape --style=url -- $argv[1])
 end
 
 # Aparte de `fish_prompt`, que se repite cada vez que se redibuja la línea.

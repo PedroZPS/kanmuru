@@ -7,11 +7,34 @@
 
 _kanmuru_prompt=0
 _kanmuru_started=
+_kanmuru_last=
+
+# El último comando, para el historial de Kanmuru. Nada, si bash no lo ha guardado
+# en el suyo: seguiría siendo el anterior.
+_kanmuru_command() {
+    local LC_ALL=C HISTTIMEFORMAT='' entry number text i letter code
+    _kanmuru_text=
+    entry=$(history 1)
+    [[ $entry =~ ^\ *([0-9]+)[*\ ]\ (.*)$ ]] || return
+    number=${BASH_REMATCH[1]} text=${BASH_REMATCH[2]}
+    [[ $number != "$_kanmuru_last" ]] || return
+    _kanmuru_last=$number
+    for ((i = 0; i < ${#text}; i++)); do
+        letter=${text:i:1}
+        if [[ $letter != [a-zA-Z0-9] ]]; then
+            printf -v code %d "'$letter"
+            printf -v letter '%%%02X' $((code & 255))
+        fi
+        _kanmuru_text+=$letter
+    done
+}
 
 _kanmuru_before_prompt() {
     local code=$? report='' branch
+    # También sin comando, para saber por dónde va el historial al abrir.
+    _kanmuru_command
     if [[ -n $_kanmuru_started ]]; then
-        report="?1,$code,$(((${EPOCHREALTIME/[.,]/} - _kanmuru_started) / 1000))"
+        report="?1,$code,$(((${EPOCHREALTIME/[.,]/} - _kanmuru_started) / 1000)),$_kanmuru_text"
         _kanmuru_started=
     fi
     ((++_kanmuru_prompt))

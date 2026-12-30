@@ -5,11 +5,15 @@ autoload -Uz add-zsh-hook
 
 _terminal_started=
 _terminal_lines=1
+_terminal_command=
 _terminal_prompt=0
 
 _terminal_before_command() {
     local -a lines=("${(@f)1}")
     _terminal_lines=$#lines
+    # Para el historial de Kanmuru. Va vacío si zsh no lo guarda en el suyo.
+    setopt local_options extended_glob no_multibyte
+    _terminal_command=${1//(#m)[^a-zA-Z0-9]/%${(l:2::0:)$(([##16]#MATCH))}}
     _terminal_started=$EPOCHREALTIME
 }
 
@@ -17,13 +21,13 @@ _terminal_before_prompt() {
     local exit_code=$? report=
     if [[ -n $_terminal_started ]]; then
         local -i elapsed='(EPOCHREALTIME - _terminal_started) * 1000'
-        report="?$_terminal_lines,$exit_code,$elapsed"
+        report="?$_terminal_lines,$exit_code,$elapsed,$_terminal_command"
         _terminal_started=
     fi
     ((++_terminal_prompt))
     # Con psvar, el nombre de la rama nunca se interpreta como código.
     psvar[1]=$(git branch --show-current 2>/dev/null)
-    PROMPT=$'%{\e]8;;terminal:command'$report$'\a%} %{\e]8;;\a%}\n'
+    PROMPT=$'%{\e]8;;terminal:command'${report//\%/%%}$'\a%} %{\e]8;;\a%}\n'
     PROMPT+=$'%F{blue}%~%f%(1V. %F{magenta}%1v%f.)\n'
     # `edit` dice que se entienden las teclas de `editing.zsh`; `prompt` distingue
     # este prompt del anterior.

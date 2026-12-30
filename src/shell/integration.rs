@@ -161,7 +161,7 @@ pub mod tests {
                 args,
                 directory: Some(PathBuf::from("/usr")),
                 env: variables,
-                editor: true,
+                editor: Some(crate::history::Shared::default()),
                 ..Launch::default()
             })
             .unwrap();
@@ -203,6 +203,7 @@ pub mod tests {
             while let Ok(event) = self.events.try_recv() {
                 self.terminal.handle(event, &ThemeName::default().palette());
             }
+            self.terminal.listen();
             thread::sleep(Duration::from_millis(millis));
         }
     }
