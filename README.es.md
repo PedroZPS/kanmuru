@@ -22,7 +22,7 @@ Para publicar una versión: `git tag v0.1.0 && git push origin v0.1.0`.
 
 Si la tenías cuando se llamaba `terminal`, `install.sh` quita el programa anterior, y la configuración y las
 pestañas se copian al abrirla por primera vez. En los archivos de tu shell, cambia `TERM_PROGRAM == terminal`
-por `TERM_PROGRAM == kanmuru` y, en zsh, vuelve a guardar los de [`assets`](assets).
+por `TERM_PROGRAM == kanmuru`.
 
 ## Compilar
 
@@ -86,19 +86,20 @@ Empieza de cero si:
 - se cerró la última pestaña, en vez de la ventana;
 - se abre desde una carpeta concreta, o ya hay otra ventana abierta.
 
-## Comandos separados
+## Prompt y autocompletado
 
-Para dibujar una línea entre comandos, saltar de uno a otro y copiar su salida, la terminal busca dos
-marcas del prompt, que son enlaces especiales.
+En zsh y fish, Kanmuru añade lo suyo sin tocar tus archivos, y solo dentro de ella:
 
-En zsh, guarda [`assets/prompt.zsh`](assets/prompt.zsh) en `~/.config/kanmuru/` y añade al final de
-`~/.zshrc`:
+- un prompt que separa los comandos con una línea, deja saltar de uno a otro y copiar su salida, y señala los
+  que fallan o tardan. Si ya tienes un prompt propio, se queda el tuyo;
+- en zsh, seleccionar con el teclado lo que se escribe y un autocompletado parecido al de fish. Las sugerencias
+  en gris y los colores necesitan `zsh-autosuggestions` y `zsh-syntax-highlighting` (Homebrew, apt, dnf o pacman).
 
-```zsh
-[[ $TERM_PROGRAM == kanmuru ]] && source ~/.config/kanmuru/prompt.zsh
-```
+Se desactiva con `shell_integration = false`. Si en `~/.zshrc` cargabas `prompt.zsh`, `editing.zsh` o
+`completion.zsh`, quita esa línea.
 
-En fish, dentro de `fish_prompt`:
+Para tener la separación de comandos con tu propio prompt, escribe en él estas dos marcas, que son enlaces
+especiales. En fish, dentro de `fish_prompt`:
 
 ```fish
 printf '\e]8;;terminal:command\a \e]8;;\a\n'   # al empezar, en una fila propia
@@ -106,22 +107,7 @@ printf '\e]8;;terminal:input\a❯\e]8;;\a '      # delante de donde se escribe
 ```
 
 La primera puede acabar en `?líneas,código,milisegundos`, sobre el comando anterior: las líneas que
-ocupaba, su código de salida y lo que tardó. Con eso se señalan los que fallan o tardan.
-
-## Autocompletado
-
-Lo pone el shell. fish lo trae de serie: elígelo con `shell` en la configuración. Para tener algo parecido
-en zsh, instala `zsh-autosuggestions` y `zsh-syntax-highlighting` (Homebrew, apt, dnf o pacman), guarda
-[`assets/completion.zsh`](assets/completion.zsh) en `~/.config/kanmuru/` y cárgalo en `~/.zshrc` después del prompt:
-
-```zsh
-[[ $TERM_PROGRAM == kanmuru ]] && source ~/.config/kanmuru/completion.zsh
-```
-
-## Editar lo que se escribe
-
-Seleccionar con el teclado también depende del shell. En zsh, carga
-[`assets/editing.zsh`](assets/editing.zsh) igual que los anteriores, entre el prompt y el autocompletado.
+ocupaba, su código de salida y lo que tardó.
 
 ## Configuración
 
@@ -140,11 +126,12 @@ system_title_bar = false
 notifications = true
 restore_tabs = true
 side_tabs = true          # false: arriba
-font_family = "DejaVu Sans Mono"
+font_family = "JetBrains Mono"
 font_size = 14
 font_weight = "medium"    # medium o normal
 shell = "/usr/bin/fish"
 shell_args = []
+shell_integration = true  # prompt y autocompletado propios, en zsh y fish
 
 # Solo para cambiar colores del tema.
 [colors]
@@ -160,4 +147,5 @@ ansi = [
 
 ## Licencia
 
-[MIT](LICENSE). `vendor/iced_tiny_skia` (MIT) y `vendor/softbuffer` (MIT o Apache-2.0) conservan las suyas.
+[MIT](LICENSE). `vendor/iced_tiny_skia` (MIT) y `vendor/softbuffer` (MIT o Apache-2.0) conservan las suyas. La fuente JetBrains Mono,
+en `assets/fonts`, lleva la [OFL](assets/fonts/OFL.txt).

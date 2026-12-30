@@ -1,10 +1,4 @@
 # Prompt para zsh con las marcas que usa la terminal para separar los comandos.
-# En ~/.zshrc, al final:
-#
-#   [[ $TERM_PROGRAM == kanmuru ]] && source ~/.config/kanmuru/prompt.zsh
-
-# En otras terminales se queda el prompt de siempre.
-[[ $TERM_PROGRAM == kanmuru ]] || return 0
 
 zmodload zsh/datetime
 autoload -Uz add-zsh-hook
@@ -28,9 +22,9 @@ _terminal_before_prompt() {
     # Con psvar, el nombre de la rama nunca se interpreta como código.
     psvar[1]=$(git branch --show-current 2>/dev/null)
     PROMPT=$'%{\e]8;;terminal:command'$report$'\a%} %{\e]8;;\a%}\n'
-    PROMPT+=$'%F{cyan}%~%f%(1V. %F{magenta}%1v%f.)\n'
+    PROMPT+=$'%F{blue}%~%f%(1V. %F{magenta}%1v%f.)\n'
     # `?edit` dice que se entienden las teclas de `editing.zsh`.
-    PROMPT+=$'%{\e]8;;terminal:input'${_terminal_edits:+?edit}$'\a%}❯%{\e]8;;\a%} '
+    PROMPT+=$'%{\e]8;;terminal:input'${_terminal_edits:+?edit}$'\a%}%F{green}❯%f%{\e]8;;\a%} '
 }
 
 # Lo que señala una salida sin salto de línea final. Al copiarla, se quita.

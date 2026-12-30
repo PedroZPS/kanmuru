@@ -4,8 +4,10 @@
 //! que lo tenga, con letras de otro ancho, y el texto se monta. Por eso se
 //! comprueba antes lo que hay instalado.
 
+use std::borrow::Cow;
+
 use iced::Font;
-use iced::advanced::graphics::text::cosmic_text::fontdb::{self, Database, FaceInfo, Family};
+use iced::advanced::graphics::text::cosmic_text::fontdb::{self, Database, FaceInfo};
 use iced::advanced::graphics::text::{Paragraph, font_system};
 use iced::advanced::text::{self, Paragraph as _};
 use iced::font::{Style, Weight};
@@ -13,10 +15,20 @@ use iced::{Pixels, Size, alignment};
 
 use crate::config::FontWeight;
 
+const NORMAL: u16 = 400;
 const MEDIUM: u16 = 500;
-/// Viene con todas las versiones de macOS, donde el sistema no dice cuál es la
-/// monoespaciada.
-const MACOS_FONT: &str = "Menlo";
+
+/// La de por defecto. Va dentro del programa para que se vea igual en todos los
+/// equipos, sin depender de lo que haya instalado.
+const BUNDLED: &str = "JetBrains Mono";
+static BUNDLED_FACES: [&[u8]; 6] = [
+    include_bytes!("../assets/fonts/JetBrainsMono-Regular.ttf"),
+    include_bytes!("../assets/fonts/JetBrainsMono-Medium.ttf"),
+    include_bytes!("../assets/fonts/JetBrainsMono-Bold.ttf"),
+    include_bytes!("../assets/fonts/JetBrainsMono-Italic.ttf"),
+    include_bytes!("../assets/fonts/JetBrainsMono-MediumItalic.ttf"),
+    include_bytes!("../assets/fonts/JetBrainsMono-BoldItalic.ttf"),
+];
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Fonts {
@@ -27,17 +39,11 @@ pub struct Fonts {
 }
 
 impl Fonts {
-    /// Sin fuente elegida, o si no está instalada, usa la del sistema.
+    /// Sin fuente elegida, o si no se puede usar, usa la que trae el programa.
     pub fn new(family: Option<&str>, weight: FontWeight) -> Self {
-        let family = family
-            .filter(|family| is_installed(family))
-            .map(str::to_owned)
-            .or_else(system_family);
-        let medium = weight == FontWeight::Medium
-            && family
-                .as_deref()
-                .is_some_and(|family| has_weight(family, MEDIUM));
-        let has_italic = family.as_deref().is_some_and(has_italic);
+        let family = family.filter(|family| is_usable(family)).unwrap_or(BUNDLED);
+        let medium = weight == FontWeight::Medium && has_weight(family, MEDIUM);
+        let has_italic = has_italic(family);
         let regular = Font {
             weight: if medium {
                 Weight::Medium
@@ -45,7 +51,7 @@ impl Fonts {
                 Weight::Normal
             },
             // iced pide nombres `'static`: cada fuente elegida ocupa unos bytes hasta salir.
-            ..family.map_or(Font::MONOSPACE, |family| Font::with_name(family.leak()))
+            ..Font::with_name(family.to_owned().leak())
         };
 
         let if_fits = |font: Font, otherwise: Font| {
@@ -88,16 +94,18 @@ impl Fonts {
     }
 }
 
-pub fn is_installed(family: &str) -> bool {
-    in_database(|fonts| faces(fonts, family).next().is_some())
+/// Si está instalada y trae el grosor normal. A SF Mono, la de macOS, le falta: su
+/// archivo variable solo anuncia el 295.
+pub fn is_usable(family: &str) -> bool {
+    has_weight(family, NORMAL)
 }
 
-/// Fuentes instaladas en las que todas las letras miden lo mismo.
+/// Fuentes que se pueden usar y en las que todas las letras miden lo mismo.
 pub fn monospaced() -> Vec<String> {
     in_database(|fonts| {
         let mut families: Vec<String> = fonts
             .faces()
-            .filter(|face| face.monospaced)
+            .filter(|face| face.monospaced && face.weight.0 == NORMAL)
             .filter(|face| fonts.with_face_data(face.id, has_letters) == Some(true))
             .filter_map(|face| face.families.first())
             .map(|(family, _)| family.clone())
@@ -106,13 +114,6 @@ pub fn monospaced() -> Vec<String> {
         families.dedup();
         families
     })
-}
-
-fn system_family() -> Option<String> {
-    let family = in_database(|fonts| fonts.family_name(&Family::Monospace).to_owned());
-    [family, MACOS_FONT.to_owned()]
-        .into_iter()
-        .find(|family| is_installed(family))
 }
 
 fn has_italic(family: &str) -> bool {
@@ -124,15 +125,15 @@ fn has_weight(family: &str, weight: u16) -> bool {
 }
 
 fn same_width(a: Font, b: Font) -> bool {
-    const TOLERANCE: f32 = 0.5;
-    (width(a) - width(b)).abs() < TOLERANCE
-}
-
-fn width(font: Font) -> f32 {
     // Letras anchas y estrechas, y muchas, para que se note cualquier diferencia.
     const SAMPLE: &str = "MiMiMiMiMiMiMiMiMiMiMiMiMiMiMiMiMiMiMiMi";
+    const TOLERANCE: f32 = 0.5;
+    (width(a, SAMPLE) - width(b, SAMPLE)).abs() < TOLERANCE
+}
+
+fn width(font: Font, sample: &str) -> f32 {
     Paragraph::with_text(text::Text {
-        content: SAMPLE,
+        content: sample,
         bounds: Size::INFINITE,
         size: Pixels(14.0),
         line_height: text::LineHeight::default(),
@@ -154,7 +155,13 @@ fn faces<'a>(fonts: &'a Database, family: &'a str) -> impl Iterator<Item = &'a F
 fn in_database<T: Default>(read: impl FnOnce(&Database) -> T) -> T {
     font_system()
         .write()
-        .map(|mut fonts| read(fonts.raw().db()))
+        .map(|mut fonts| {
+            // Las que ya están cargadas no se repiten.
+            for face in BUNDLED_FACES {
+                fonts.load_font(Cow::Borrowed(face));
+            }
+            read(fonts.raw().db())
+        })
         .unwrap_or_default()
 }
 
@@ -191,11 +198,48 @@ mod tests {
     }
 
     #[test]
-    fn a_missing_font_is_replaced_by_the_system_one() {
-        let system = Fonts::new(None, FontWeight::Normal);
+    fn every_offered_font_draws_all_letters_as_wide() {
+        for family in monospaced() {
+            let font = Fonts::new(Some(&family), FontWeight::Normal).regular;
+            let difference = width(font, "iiiiiiiiii") - width(font, "MMMMMMMMMM");
+            assert!(difference.abs() < 0.5, "{family}: {difference}");
+        }
+    }
+
+    #[test]
+    fn a_font_without_the_normal_weight_is_replaced_by_the_bundled_one() {
+        let bundled = Fonts::new(None, FontWeight::Medium);
+        let families: Vec<String> = in_database(|fonts| {
+            fonts
+                .faces()
+                .filter_map(|face| face.families.first())
+                .map(|(family, _)| family.clone())
+                .collect()
+        });
+        for family in families.iter().filter(|family| !is_usable(family)) {
+            assert_eq!(
+                Fonts::new(Some(family), FontWeight::Medium),
+                bundled,
+                "{family}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_bundled_font_has_every_style() {
+        let fonts = Fonts::new(None, FontWeight::Medium);
+        assert_eq!(fonts.regular.weight, Weight::Medium);
+        assert_eq!(fonts.bold.weight, Weight::Bold);
+        assert_eq!(fonts.italic.style, Style::Italic);
+        assert_eq!(fonts.bold_italic.style, Style::Italic);
+    }
+
+    #[test]
+    fn a_missing_font_is_replaced_by_the_bundled_one() {
+        let bundled = Fonts::new(None, FontWeight::Normal);
         assert_eq!(
             Fonts::new(Some("Una que no existe"), FontWeight::Normal),
-            system
+            bundled
         );
     }
 }

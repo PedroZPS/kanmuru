@@ -18,6 +18,7 @@ use crate::language::{self, tr_format};
 use crate::links;
 use crate::menu;
 use crate::notifications;
+use crate::shell::integration;
 use crate::tabs::{Closed, Tab, Tabs};
 use crate::terminal::{Event, Launch, Results, Terminal, Update};
 use crate::terminal_view::Appearance;
@@ -789,12 +790,27 @@ impl App {
         }
     }
 
+    /// Si falla, el shell se abre igual, sin ella.
+    fn shell_integration(&mut self) -> Vec<(String, String)> {
+        if !self.config.shell_integration {
+            return Vec::new();
+        }
+        integration::prepare(self.config.shell.as_deref()).unwrap_or_else(|error| {
+            self.notice = Some(tr_format!(
+                "No se pudieron preparar el prompt y el autocompletado: {error}",
+                "Could not set up the prompt and autocompletion: {error}"
+            ));
+            Vec::new()
+        })
+    }
+
     fn start(&mut self, directory: Option<PathBuf>) -> Option<(Session, Task<Message>)> {
         let launch = Launch {
             program: self.config.shell.clone(),
             args: self.config.shell_args.clone(),
             directory: directory.or_else(starting_folder),
             cursor: self.config.cursor,
+            env: self.shell_integration(),
         };
         match Terminal::spawn_or_default(launch) {
             Ok(((terminal, events), failure)) => {
@@ -942,10 +958,10 @@ fn with_window(action: impl Fn(window::Id) -> Task<Message> + Send + 'static) ->
 
 fn missing_font(config: &Config) -> Option<String> {
     let family = config.font_family.as_deref()?;
-    (!fonts::is_installed(family)).then(|| {
+    (!fonts::is_usable(family)).then(|| {
         tr_format!(
-            "La fuente «{family}» no está instalada; se usa la del sistema.",
-            "The font “{family}” is not installed; using the system one."
+            "La fuente «{family}» no está instalada o no trae el grosor normal; se usa JetBrains Mono.",
+            "The font “{family}” is not installed or has no normal weight; using JetBrains Mono."
         )
     })
 }

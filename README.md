@@ -27,7 +27,7 @@ creates `Kanmuru` in `~/Applications`, to open it from Spotlight or the Dock.
 
 If you had it when it was called `terminal`, `install.sh` removes the old program, and your settings and tabs
 are copied the first time you open it. In your shell files, change `TERM_PROGRAM == terminal` to
-`TERM_PROGRAM == kanmuru`, and in zsh also save the files from [`assets`](assets) again.
+`TERM_PROGRAM == kanmuru`.
 
 ## Build
 
@@ -93,19 +93,20 @@ It restores tabs, panes and their folders, but not the programs that were runnin
 - you closed the last tab instead of the window;
 - you open it from a specific folder, or another window is already open.
 
-## Separate commands
+## Prompt and autocompletion
 
-To draw a line between commands, jump between them and copy their output, the terminal looks for two marks in
-the prompt, which are special links.
+In zsh and fish, Kanmuru adds its own without touching your files, and only inside it:
 
-In zsh, save [`assets/prompt.zsh`](assets/prompt.zsh) to `~/.config/kanmuru/` and add this at the end of
-`~/.zshrc`:
+- a prompt that draws a line between commands, lets you jump between them and copy their output, and points out
+  the ones that fail or take long. If you already have your own prompt, yours stays;
+- in zsh, selecting what you type with the keyboard, and autocompletion similar to that of fish. The grey
+  suggestions and the colors need `zsh-autosuggestions` and `zsh-syntax-highlighting` (Homebrew, apt, dnf or pacman).
 
-```zsh
-[[ $TERM_PROGRAM == kanmuru ]] && source ~/.config/kanmuru/prompt.zsh
-```
+Turn it off with `shell_integration = false`. If your `~/.zshrc` loaded `prompt.zsh`, `editing.zsh` or
+`completion.zsh`, remove that line.
 
-In fish, inside `fish_prompt`:
+To get separate commands with your own prompt, write these two marks in it, which are special links. In fish,
+inside `fish_prompt`:
 
 ```fish
 printf '\e]8;;terminal:command\a \e]8;;\a\n'   # first, on a row of its own
@@ -113,23 +114,7 @@ printf '\e]8;;terminal:input\a❯\e]8;;\a '      # right before where you type
 ```
 
 The first one can end in `?lines,code,milliseconds`, about the previous command: the lines it took, its exit
-code and its duration. This is used to point out commands that fail or take long.
-
-## Autocompletion
-
-It comes from the shell. fish has it built in: choose it with `shell` in the settings file. For something
-similar in zsh, install `zsh-autosuggestions` and `zsh-syntax-highlighting` (Homebrew, apt, dnf or pacman),
-save [`assets/completion.zsh`](assets/completion.zsh) to `~/.config/kanmuru/` and load it in `~/.zshrc` after
-the prompt:
-
-```zsh
-[[ $TERM_PROGRAM == kanmuru ]] && source ~/.config/kanmuru/completion.zsh
-```
-
-## Editing what you type
-
-Selecting with the keyboard also depends on the shell. In zsh, load
-[`assets/editing.zsh`](assets/editing.zsh) like the others, between the prompt and autocompletion.
+code and its duration.
 
 ## Settings
 
@@ -148,11 +133,12 @@ system_title_bar = false
 notifications = true
 restore_tabs = true
 side_tabs = true          # false: on top
-font_family = "DejaVu Sans Mono"
+font_family = "JetBrains Mono"
 font_size = 14
 font_weight = "medium"    # medium or normal
 shell = "/usr/bin/fish"
 shell_args = []
+shell_integration = true  # own prompt and autocompletion, in zsh and fish
 
 # Only to change colors of the theme.
 [colors]
@@ -168,4 +154,5 @@ ansi = [
 
 ## License
 
-[MIT](LICENSE). `vendor/iced_tiny_skia` (MIT) and `vendor/softbuffer` (MIT or Apache-2.0) keep their own.
+[MIT](LICENSE). `vendor/iced_tiny_skia` (MIT) and `vendor/softbuffer` (MIT or Apache-2.0) keep their own. The JetBrains Mono font, in
+`assets/fonts`, is under the [OFL](assets/fonts/OFL.txt).

@@ -41,6 +41,8 @@ pub struct Config {
     pub side_tabs: bool,
     pub shell: Option<String>,
     pub shell_args: Vec<String>,
+    /// Añadir a zsh y fish el prompt, los colores y el autocompletado propios.
+    pub shell_integration: bool,
     /// Cambios sobre los colores del tema.
     colors: ColorOverrides,
 }
@@ -100,6 +102,7 @@ impl Default for Config {
             side_tabs: true,
             shell: None,
             shell_args: Vec::new(),
+            shell_integration: true,
             colors: ColorOverrides::default(),
         }
     }

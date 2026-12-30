@@ -15,8 +15,9 @@
 }
 
 # Con archivo propio, para no tocar el de otras terminales. `-i` descarta las
-# carpetas que otros usuarios pueden cambiar, en vez de preguntar al abrir.
-() {
+# carpetas que otros usuarios pueden cambiar, en vez de preguntar al abrir. Si el
+# usuario ya lo activó, repetirlo borraría lo que haya añadido.
+(($+functions[compdef])) || () {
     setopt local_options extended_glob
     local cache=${XDG_CACHE_HOME:-$HOME/.cache}/kanmuru
     mkdir -p $cache
@@ -51,15 +52,30 @@ setopt inc_append_history
 
 ZSH_AUTOSUGGEST_STRATEGY=(history completion)
 
-# El de colores, el último: envuelve a todos los demás.
+# El de colores, el último: envuelve a todos los demás. Los que ya haya cargado el
+# usuario se quedan como los tenga.
 () {
     local plugin share
-    for plugin in zsh-autosuggestions zsh-syntax-highlighting; do
+    local -a plugins
+    (($+functions[_zsh_autosuggest_start])) || plugins+=(zsh-autosuggestions)
+    (($+functions[_zsh_highlight])) || plugins+=(zsh-syntax-highlighting)
+    for plugin in $plugins; do
         for share in $_terminal_shares; do
             [[ -r $share/$plugin/$plugin.zsh ]] || continue
             source $share/$plugin/$plugin.zsh
             break
         done
     done
+    ((${plugins[(Ie)zsh-syntax-highlighting]} && $+ZSH_HIGHLIGHT_STYLES)) || return 0
+
+    # Los colores que usa fish, para que los dos se vean igual.
+    local style
+    for style in command builtin alias function precommand hashed-command; do
+        ZSH_HIGHLIGHT_STYLES[$style]=fg=blue
+    done
+    for style in default single-hyphen-option double-hyphen-option; do
+        ZSH_HIGHLIGHT_STYLES[$style]=fg=cyan
+    done
+    ZSH_HIGHLIGHT_STYLES[path]=fg=cyan,underline
 }
 unset _terminal_shares

@@ -3,6 +3,7 @@
 //! Cada sistema lo averigua a su manera, con el mismo tipo `Shell`. Se consulta
 //! al dibujar las pestañas, así que no puede lanzar programas como `ps`.
 
+pub mod integration;
 #[cfg(not(target_os = "macos"))]
 mod linux;
 #[cfg(target_os = "macos")]

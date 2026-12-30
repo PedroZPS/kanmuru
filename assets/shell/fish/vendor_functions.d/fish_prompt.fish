@@ -1,0 +1,24 @@
+# Prompt para fish con las marcas que usa Kanmuru para separar los comandos, igual
+# que `prompt.zsh`. Si el usuario tiene el suyo, fish no lee este archivo.
+
+function _kanmuru_after_command --on-event fish_postexec
+    set -l code $status
+    set -l lines (string split \n -- $argv[1])
+    set -g _kanmuru_next "?"(count $lines)",$code,$CMD_DURATION"
+end
+
+# Aparte de `fish_prompt`, que se repite cada vez que se redibuja la línea.
+function _kanmuru_before_prompt --on-event fish_prompt
+    set -g _kanmuru_report $_kanmuru_next
+    set -e _kanmuru_next
+    set -g _kanmuru_branch (git branch --show-current 2>/dev/null)
+end
+_kanmuru_before_prompt
+
+function fish_prompt
+    printf '\e]8;;terminal:command%s\a \e]8;;\a\n' "$_kanmuru_report"
+    printf '%s%s%s' (set_color blue) (prompt_pwd) (set_color normal)
+    test -n "$_kanmuru_branch"
+    and printf ' %s%s%s' (set_color magenta) $_kanmuru_branch (set_color normal)
+    printf '\n\e]8;;terminal:input\a%s❯%s\e]8;;\a ' (set_color green) (set_color normal)
+end

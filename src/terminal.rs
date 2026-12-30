@@ -46,6 +46,8 @@ pub struct Launch {
     pub args: Vec<String>,
     pub directory: Option<PathBuf>,
     pub cursor: Cursor,
+    /// Variables de entorno, además de las de siempre.
+    pub env: Vec<(String, String)>,
 }
 
 pub type Spawned = (Terminal, UnboundedReceiver<Event>);
@@ -90,6 +92,8 @@ impl Terminal {
         let default = Launch {
             program: None,
             args: Vec::new(),
+            // Son para el programa elegido.
+            env: Vec::new(),
             ..launch.clone()
         };
         let chosen = launch.program.is_some();
@@ -123,7 +127,7 @@ impl Terminal {
                 .program
                 .map(|program| tty::Shell::new(program, launch.args)),
             working_directory: launch.directory,
-            env: shell_env(),
+            env: shell_env().into_iter().chain(launch.env).collect(),
             ..Default::default()
         };
         let pty = tty::new(&options, size, 0)?;
@@ -196,6 +200,15 @@ impl Terminal {
             }
         };
         links::is_safe(&link).then_some(link)
+    }
+
+    #[cfg(test)]
+    pub fn screen_text(&self) -> String {
+        self.with_term(|term| {
+            let start = Point::new(term.topmost_line(), 0.into());
+            let end = Point::new(term.bottommost_line(), term.last_column());
+            term.bounds_to_string(start, end)
+        })
     }
 
     /// Sube al comando anterior al que se ve arriba, o baja al siguiente.
