@@ -142,6 +142,16 @@ pub fn last_prompt<T>(term: &Term<T>) -> Option<String> {
     }
 }
 
+/// Celda en la que empieza lo que se escribe. Es la del cursor, salvo que el shell lo
+/// mueva un momento por la misma fila mientras redibuja.
+pub fn writing_from<T>(term: &Term<T>) -> Point {
+    let mut point = term.grid().cursor.point;
+    if let Some(Mark::Input { .. }) = mark(first_cell(term, point.line)) {
+        point.column = Column(PROMPT_WIDTH.min(term.columns() - 1));
+    }
+    point
+}
+
 /// Identificador del prompt en el que está el cursor, si el shell espera un
 /// comando y todavía no se ha escrito nada.
 ///

@@ -13,7 +13,7 @@ use crate::files;
 
 type Variables = Vec<(String, String)>;
 
-const FILES: [(&str, &str); 6] = [
+const FILES: [(&str, &str); 8] = [
     (
         "zsh/.zshenv",
         include_str!("../../assets/shell/zsh/.zshenv"),
@@ -29,6 +29,14 @@ const FILES: [(&str, &str); 6] = [
     (
         "zsh/completion.zsh",
         include_str!("../../assets/shell/zsh/completion.zsh"),
+    ),
+    (
+        "zsh/complete.zsh",
+        include_str!("../../assets/shell/zsh/complete.zsh"),
+    ),
+    (
+        "fish/vendor_functions.d/_kanmuru_answer.fish",
+        include_str!("../../assets/shell/fish/vendor_functions.d/_kanmuru_answer.fish"),
     ),
     (
         "fish/vendor_conf.d/kanmuru.fish",

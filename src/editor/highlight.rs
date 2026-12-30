@@ -65,14 +65,43 @@ enum Place {
     Argument,
 }
 
+/// Lo que se está escribiendo al final de un texto.
+#[derive(Debug, PartialEq, Eq)]
+pub struct LastWord {
+    pub start: usize,
+    /// Dónde empieza el comando del que forma parte.
+    pub command: usize,
+    /// Si es el nombre de un comando, sin comillas ni variables.
+    pub names_command: bool,
+}
+
 /// Partes con color, en orden y sin solaparse.
 pub fn highlight(text: &str, lookup: &impl Lookup) -> Vec<Span> {
+    read(text, lookup).0
+}
+
+/// Nada, si acaba en un comentario.
+pub fn last_word(text: &str, lookup: &impl Lookup) -> Option<LastWord> {
+    read(text, lookup).1
+}
+
+/// Lo que vale una palabra al quitarle las comillas y las barras, si no depende de
+/// una variable o un comodín.
+pub fn unquoted(word: &str) -> Option<String> {
+    let word = Word::read(word, 0);
+    (!word.dynamic).then_some(word.value)
+}
+
+fn read(text: &str, lookup: &impl Lookup) -> (Vec<Span>, Option<LastWord>) {
     let mut spans = Vec::new();
+    let mut last = None;
+    let mut command = 0;
     let mut place = Place::Command;
     let mut wrapped = false;
     let mut at = 0;
     while let Some(letter) = text[at..].chars().next() {
         let rest = &text[at..];
+        last = None;
         if letter == '\n' {
             (place, wrapped) = (Place::Command, false);
             at += 1;
@@ -81,6 +110,9 @@ pub fn highlight(text: &str, lookup: &impl Lookup) -> Vec<Span> {
         } else if letter == '#' {
             let end = at + rest.find('\n').unwrap_or(rest.len());
             spans.push((at..end, Kind::Comment));
+            if end == text.len() {
+                return (spans, None);
+            }
             at = end;
         } else if let Some(length) = redirection(rest) {
             spans.push((at..at + length, Kind::Operator));
@@ -96,11 +128,24 @@ pub fn highlight(text: &str, lookup: &impl Lookup) -> Vec<Span> {
             at += length;
         } else {
             let word = Word::read(text, at);
+            if place == Place::Command {
+                command = at;
+            }
+            last = Some(LastWord {
+                start: at,
+                command,
+                names_command: place == Place::Command && word.is_plain(text),
+            });
             at = word.range.end;
             place = word.colored(place, &mut wrapped, lookup, &mut spans);
         }
     }
-    spans
+    let last = last.unwrap_or(LastWord {
+        start: at,
+        command: if place == Place::Command { at } else { command },
+        names_command: place == Place::Command,
+    });
+    (spans, Some(last))
 }
 
 /// `>`, `2>&1`, `&>>`, `<<`… Lo que va detrás es un archivo, no un comando.
@@ -143,6 +188,11 @@ struct Word {
 }
 
 impl Word {
+    /// Si está escrita tal cual, sin nada que interpretar.
+    fn is_plain(&self, text: &str) -> bool {
+        !self.dynamic && self.value == text[self.range.clone()]
+    }
+
     fn read(text: &str, start: usize) -> Self {
         let mut word = Self {
             range: start..start,
@@ -480,5 +530,36 @@ mod tests {
             highlight(&all[..end], &Fake);
             highlight(&all[end..], &Fake);
         }
+    }
+
+    #[test]
+    fn the_last_word_knows_its_command() {
+        fn last(text: &str) -> Option<(&str, &str, bool)> {
+            let last = last_word(text, &Fake)?;
+            let command = &text[last.command..];
+            Some((&text[last.start..], command, last.names_command))
+        }
+        for (text, word, command, names_command) in [
+            ("", "", "", true),
+            ("l", "l", "l", true),
+            ("ls ", "", "ls ", false),
+            ("ls; ec", "ec", "ec", true),
+            ("ls && ls 'a b", "'a b", "ls 'a b", false),
+            ("if ls a", "a", "ls a", false),
+            ("sudo l", "l", "l", true),
+            ("sudo ls a", "a", "ls a", false),
+            ("A=1 ls a\\ ", "a\\ ", "ls a\\ ", false),
+            ("ls $(ls x", "x", "ls x", false),
+            ("ls\nls ño", "ño", "ls ño", false),
+            ("ls |", "", "", true),
+            ("ls > a", "a", "ls > a", false),
+            ("$HO", "$HO", "$HO", false),
+            ("'l", "'l", "'l", false),
+        ] {
+            assert_eq!(last(text), Some((word, command, names_command)), "{text}");
+        }
+        assert_eq!(last("ls # no"), None);
+        assert_eq!(unquoted("mi\\ \"b c\"").as_deref(), Some("mi b c"));
+        assert_eq!(unquoted("$HOME/a"), None);
     }
 }

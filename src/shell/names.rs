@@ -51,6 +51,31 @@ impl Names {
         self.paths.take();
     }
 
+    /// Los comandos que empiezan así, por orden alfabético. Nada, si el shell no ha
+    /// contado los suyos.
+    pub fn commands_from(&self, start: &str) -> Option<Vec<String>> {
+        let known = self.known.as_ref()?;
+        let matches = |name: &str| {
+            name.get(..start.len())
+                .is_some_and(|same| same.eq_ignore_ascii_case(start))
+        };
+        let mut found: Vec<String> = known.iter().filter(|name| matches(name)).cloned().collect();
+        for folder in &self.path {
+            let entries = fs::read_dir(folder).into_iter().flatten().flatten();
+            let programs = entries
+                .filter(|entry| entry.file_name().to_str().is_some_and(matches))
+                .filter(|entry| is_program(&entry.path()));
+            found.extend(programs.filter_map(|entry| entry.file_name().into_string().ok()));
+        }
+        found.sort_by_cached_key(|name| (name.to_lowercase(), name.clone()));
+        found.dedup();
+        Some(found)
+    }
+
+    pub fn is_folder(&self, path: &str) -> bool {
+        self.full_path(path).is_dir()
+    }
+
     fn full_path(&self, path: &str) -> PathBuf {
         let home = path
             .strip_prefix('~')
@@ -150,6 +175,19 @@ mod tests {
             assert_eq!(names.is_command(name), Some(false), "{name}");
         }
         assert!(names.is_keyword("if") && !names.is_keyword("end"));
+    }
+
+    #[test]
+    fn commands_are_found_by_how_they_start() {
+        let mut names = Names::default();
+        assert_eq!(names.commands_from("l"), None);
+        names.learn("terminal:shell;/bin:/nada;lsd LSX cd");
+        let found = names.commands_from("ls").unwrap();
+        for name in ["ls", "lsd", "LSX"] {
+            assert_eq!(found.iter().filter(|found| *found == name).count(), 1);
+        }
+        assert!(found.is_sorted_by_key(|name| name.to_lowercase()));
+        assert_eq!(names.commands_from("ño").unwrap(), Vec::<String>::new());
     }
 
     #[test]

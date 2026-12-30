@@ -1,6 +1,8 @@
 mod draft;
+mod menu;
 
 use alacritty_terminal::event::WindowSize;
+use alacritty_terminal::grid::Dimensions;
 use alacritty_terminal::index::{Line, Point as GridPoint, Side};
 use alacritty_terminal::selection::SelectionType;
 use alacritty_terminal::term::cell::{Cell, Flags, Hyperlink};
@@ -25,7 +27,7 @@ use iced::{
 use crate::commands::{self, CommandBlock};
 use crate::copy_button::CopyButton;
 use crate::editor::highlight::Kind;
-use crate::editor::keys::{self, Intent};
+use crate::editor::keys::{self, Choice, Intent};
 use crate::editor::{Action as Editing, Grain};
 use crate::fonts::Fonts;
 use crate::input::{self, Edit};
@@ -37,6 +39,7 @@ use crate::palette::Palette;
 use crate::terminal::Terminal;
 use crate::widgets::{LABEL_SIZE, RADIUS};
 use draft::Draft;
+use menu::Place;
 
 const LINE_HEIGHT: f32 = 1.3;
 const WHEEL_LINES: f32 = 3.0;
@@ -366,6 +369,13 @@ impl<Message> Widget<Message, Theme, Renderer> for TerminalView<'_, Message> {
                 }
             });
         }
+        if let Some(draft) = &draft
+            && let Some(place) = self.menu_place(draft)
+            && let Some(menu) = self.terminal.menu().as_ref()
+        {
+            let cell = state.cell;
+            place.draw(renderer, menu, self.terminal, self.appearance, bounds, cell);
+        }
         if let Some(button) = button {
             let copied = state.copied == Some(button.block);
             button.draw(renderer, &self.appearance.palette, copied);
@@ -445,6 +455,12 @@ impl<Message> TerminalView<'_, Message> {
                 let (key, modifiers) = input::line_keys(key, modifiers);
                 let bytes = || input::encode_key(&key, text, modifiers, self.terminal.mode());
                 if self.terminal.is_editing() {
+                    if self.terminal.menu().is_some()
+                        && let Some(choice) = keys::choice(&key, modifiers)
+                    {
+                        self.choose(choice);
+                        return true;
+                    }
                     let intent = keys::intent(&key, text, modifiers, &self.terminal.editor());
                     return self.carry_out(intent, bytes, shell);
                 }
@@ -474,6 +490,13 @@ impl<Message> TerminalView<'_, Message> {
             Intent::Submit => self.terminal.submit(),
             Intent::Remember(older) => self.terminal.remember(older),
             Intent::Search => shell.publish((self.on_command)(Command::History)),
+            Intent::Complete => {
+                if !self.terminal.complete()
+                    && let Some(bytes) = bytes()
+                {
+                    self.terminal.hand_over(&bytes);
+                }
+            }
             Intent::Forward | Intent::HandOver => {
                 let Some(bytes) = bytes() else {
                     return false;
@@ -487,6 +510,24 @@ impl<Message> TerminalView<'_, Message> {
             Intent::Nothing => return false,
         }
         true
+    }
+
+    fn choose(&self, choice: Choice) {
+        let only = (self.terminal.menu().as_ref()).is_some_and(|menu| menu.only().is_some());
+        match choice {
+            Choice::Next if only => {
+                self.terminal.accept_choice();
+            }
+            Choice::Next => self.terminal.change_menu(|menu| menu.step(true)),
+            Choice::Previous => self.terminal.change_menu(|menu| menu.step(false)),
+            Choice::Close => self.terminal.close_menu(),
+            // Con la palabra ya terminada, Enter es para ejecutar.
+            Choice::Accept => {
+                if !self.terminal.accept_choice() {
+                    self.terminal.submit();
+                }
+            }
+        }
     }
 
     /// Un atajo sobre lo que se escribe, esté en el editor propio o en el shell.
@@ -637,6 +678,12 @@ impl<Message> TerminalView<'_, Message> {
     fn click(&self, state: &mut State, pointer: Pointer) {
         let click = Click::new(pointer.position, mouse::Button::Left, state.last_click);
         state.last_click = Some(click);
+        if let Some(entry) = self.menu_entry_at(pointer) {
+            self.terminal.change_menu(|menu| menu.select(entry));
+            self.terminal.accept_choice();
+            return;
+        }
+        self.terminal.close_menu();
         let position = Draft::new(self.terminal).and_then(|draft| draft.position_at(pointer));
         let Some(position) = position else {
             return self.start_selection(state, pointer, click);
@@ -655,6 +702,24 @@ impl<Message> TerminalView<'_, Message> {
                 editor.click(position, grain);
             }
         });
+    }
+
+    fn menu_place(&self, draft: &Draft) -> Option<Place> {
+        let menu = self.terminal.menu();
+        let menu = menu.as_ref()?;
+        let screen = (self.terminal).with_term(|term| (term.columns(), term.screen_lines()));
+        let (row, _) = draft.cursor();
+        Place::new(
+            menu,
+            draft.column_of(menu.start()),
+            usize::try_from(row).ok()?,
+            screen,
+        )
+    }
+
+    fn menu_entry_at(&self, pointer: Pointer) -> Option<usize> {
+        let place = self.menu_place(&Draft::new(self.terminal)?)?;
+        place.entry_at(self.terminal.menu().as_ref()?, pointer)
     }
 
     fn start_selection(&self, state: &mut State, pointer: Pointer, click: Click) {

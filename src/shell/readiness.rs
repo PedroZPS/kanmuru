@@ -192,6 +192,113 @@ fn colors_are_the_same(shell: &str) {
     assert_eq!(shown, expected, "{}", opened.terminal.screen_text());
 }
 
+/// `Tab` pregunta a cada shell, que contesta sin que se note en la pantalla.
+fn completes_words(shell: &str) {
+    let Some((home, mut opened)) = open(shell, "complete") else {
+        return;
+    };
+    for name in [
+        "una carpeta/dentro.txt",
+        "uno.txt",
+        "una'comilla",
+        ".oculto",
+    ] {
+        home.write(&format!("sitio/{name}"), "");
+    }
+    let folder = home.path().join("sitio").display().to_string();
+    let setup = match shell {
+        "fish" => {
+            "function propia; end; complete -c propia -f -a 'abrir\\tabre cerrar --modo=' \
+             && function otra; end"
+        }
+        "zsh" => {
+            "_propia() { local -a n=('abrir:abre' cerrar); _describe orden n; \
+             compadd -S '' -- --modo= }; propia() :; otra() :; compdef _propia propia"
+        }
+        _ => "propia() { :; }; otra() { :; }; complete -W 'abrir cerrar --modo=' propia",
+    };
+    assert!(submit(&opened, &format!("{setup}; cd {folder}; clear")));
+    ready(&mut opened, "al preparar");
+    opened.rest(100);
+
+    let before = opened.terminal.screen_text();
+    let mut complete = |text: &str| -> (String, Vec<String>) {
+        opened
+            .terminal
+            .edit_draft(|editor| editor.apply(Action::Clear));
+        write(&opened, text);
+        assert!(opened.terminal.complete(), "{text}");
+        opened.wait(&format!("no contesta a «{text}»"), |terminal| {
+            assert!(terminal.is_editing(), "se pierde al preguntar «{text}»");
+            !terminal.is_asking()
+        });
+        opened.rest(20);
+        assert_eq!(opened.terminal.screen_text(), before, "{text}");
+        let menu = opened.terminal.menu();
+        let entries = menu.iter().flat_map(|menu| {
+            (0..menu.len()).filter_map(|index| Some(menu.entry(index)?.0.to_owned()))
+        });
+        (
+            opened.terminal.editor().text().to_owned(),
+            entries.collect(),
+        )
+    };
+
+    for (text, expected) in [
+        ("ls uno", "ls uno.txt "),
+        ("ls una\\ ", "ls una\\ carpeta/"),
+        ("ls \"una c", "ls \"una carpeta/"),
+        ("ls una\\ carpeta/d", "ls una\\ carpeta/dentro.txt "),
+        ("ls 'una carpeta/d", "ls 'una carpeta/dentro.txt' "),
+        ("ls una\\'", "ls una\\'comilla "),
+        ("echo a; propia ce", "echo a; propia cerrar "),
+        ("propia --m", "propia --modo="),
+        ("propi", "propia "),
+        ("ls nada", "ls nada"),
+    ] {
+        assert_eq!(complete(text), (expected.to_owned(), Vec::new()), "{text}");
+    }
+    let (text, mut entries) = complete("ls u");
+    entries.sort();
+    assert_eq!(text, "ls un");
+    assert_eq!(entries, ["una\\ carpeta/", "una\\'comilla", "uno.txt"]);
+    let (_, entries) = complete("propia ");
+    for name in ["abrir", "cerrar"] {
+        assert!(entries.iter().any(|entry| entry == name), "{entries:?}");
+    }
+
+    // Lo que se escribe mientras tanto no se pierde, y la respuesta ya no sirve.
+    opened
+        .terminal
+        .edit_draft(|editor| editor.apply(Action::Clear));
+    write(&opened, "echo fi");
+    opened.terminal.complete();
+    write(&opened, "n");
+    opened.terminal.submit();
+    ready(&mut opened, "al ejecutar sin esperar");
+    let screen = opened.terminal.screen_text();
+    assert!(screen.contains("\nfin"), "{screen}");
+
+    // Aunque no contestara nunca, el editor sigue en el prompt siguiente.
+    let forget = match shell {
+        "fish" => "functions -e _kanmuru_answer; function _kanmuru_answer; end",
+        "zsh" => "_kanmuru_answer() :",
+        _ => "_kanmuru_answer() { :; }",
+    };
+    assert!(submit(&opened, forget));
+    ready(&mut opened, "sin quien conteste");
+    write(&opened, "echo si");
+    assert!(opened.terminal.complete());
+    opened.rest(SETTLE);
+    assert!(opened.terminal.is_editing() && opened.terminal.is_asking());
+    write(&opened, "gue");
+    opened.terminal.submit();
+    ready(&mut opened, "sin respuesta");
+    write(&opened, "echo y");
+    opened.rest(50);
+    assert!(opened.terminal.is_editing(), "tras no contestar");
+}
+
 /// Lo que se ejecuta desde la línea del shell también queda en el historial.
 fn tells_what_was_run_in_its_line(shell: &str) {
     let Some((_home, mut opened)) = open(shell, "history") else {
@@ -358,6 +465,11 @@ macro_rules! for_shell {
             #[test]
             fn colors_are_the_same() {
                 super::colors_are_the_same($shell);
+            }
+
+            #[test]
+            fn completes_words() {
+                super::completes_words($shell);
             }
 
             #[test]

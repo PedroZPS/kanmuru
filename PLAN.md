@@ -92,7 +92,8 @@ línea del shell remoto. bash anterior a 5.1, como el de macOS, se queda en modo
   línea del shell lo cuenta el prompt siguiente
 - [x] 3. Colores: comandos, opciones, rutas, textos y comandos que no existen, también en lo ya ejecutado. Los
   alias, las funciones y el `PATH` los cuenta el shell antes del prompt
-- [ ] 4. `Tab`: menú propio con comandos y rutas; los argumentos se piden al shell
+- [x] 4. `Tab`: menú propio. Los comandos los busca Kanmuru; los argumentos y las rutas los contesta el shell
+  abierto (`shell/questions.rs`), sin que se vea nada en la pantalla
 - [ ] 5. Encenderlo, cargar el prompt en bash y quitar los `.zsh` que sobren. Falta que bash diga cuántas líneas
   ocupaba un comando, para copiar bien su salida
 

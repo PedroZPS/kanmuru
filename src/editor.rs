@@ -1,5 +1,6 @@
 //! El comando que se está escribiendo, sin saber nada del shell ni de la ventana.
 
+pub mod completion;
 pub mod highlight;
 pub mod keys;
 pub mod layout;
@@ -59,6 +60,8 @@ pub enum Action {
     Clear,
     /// Cambia todo por un comando del historial.
     Recall(String),
+    /// Cambia lo que hay entre una posición y el cursor.
+    Complete(usize, String),
 }
 
 /// Cuánto se selecciona con un clic, dos o tres.
@@ -120,6 +123,9 @@ impl Editor {
             Action::Redo => self.travel(false),
             Action::Clear => self.replace(0..self.text.len(), ""),
             Action::Recall(command) => self.replace(0..self.text.len(), &command),
+            Action::Complete(start, text) => {
+                self.replace(start.min(self.cursor)..self.cursor, &clean(&text));
+            }
         }
     }
 

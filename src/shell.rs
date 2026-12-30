@@ -9,6 +9,7 @@ mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
 pub mod names;
+pub mod questions;
 #[cfg(test)]
 mod readiness;
 

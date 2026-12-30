@@ -8,3 +8,15 @@ for other in (string split : -- $XDG_DATA_DIRS)
     or set -a others $other
 end
 set -gx XDG_DATA_DIRS (string join : -- $others)
+
+# Donde Kanmuru pregunta cómo sigue un comando. No es para los demás programas.
+if set -q KANMURU_ASKS
+    set -g _kanmuru_asks $KANMURU_ASKS
+    set -e KANMURU_ASKS
+    if status is-interactive
+        # También en los modos de vi.
+        for mode in default insert
+            bind -M $mode \e\[63000u _kanmuru_answer
+        end
+    end
+end

@@ -17,9 +17,41 @@ pub enum Intent {
     Remember(bool),
     /// Busca en el historial.
     Search,
+    /// Termina la palabra o enseña cómo puede seguir.
+    Complete,
     /// El shell sigue con la línea: aún hay cosas que solo sabe hacer él.
     HandOver,
     Nothing,
+}
+
+/// Qué hace una tecla en el menú de `Tab`.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Choice {
+    Next,
+    Previous,
+    Accept,
+    Close,
+}
+
+/// Nada, si la tecla es para lo que se escribe.
+pub fn choice(key: &Key, modifiers: Modifiers) -> Option<Choice> {
+    let control = |letter: &str| {
+        let alone = modifiers == Modifiers::CTRL;
+        alone && matches!(key, Key::Character(text) if text.eq_ignore_ascii_case(letter))
+    };
+    match key {
+        Key::Named(Named::Tab) if modifiers == Modifiers::SHIFT => Some(Choice::Previous),
+        Key::Named(named) if modifiers.is_empty() => match named {
+            Named::Tab | Named::ArrowDown => Some(Choice::Next),
+            Named::ArrowUp => Some(Choice::Previous),
+            Named::Enter => Some(Choice::Accept),
+            Named::Escape => Some(Choice::Close),
+            _ => None,
+        },
+        _ if control("n") => Some(Choice::Next),
+        _ if control("p") => Some(Choice::Previous),
+        _ => None,
+    }
 }
 
 /// `text` es lo que produce la tecla, como en `input::encode_key`.
@@ -55,6 +87,7 @@ fn written(text: Option<&str>, modifiers: Modifiers) -> Intent {
 fn named_key(key: Named, modifiers: Modifiers, editor: &Editor) -> Option<Intent> {
     let by_words = modifiers.control() || modifiers.alt();
     let motion = match key {
+        Named::Tab if modifiers.is_empty() => return Some(Intent::Complete),
         Named::Enter if modifiers.is_empty() => return Some(Intent::Submit),
         Named::Enter => return Some(Intent::Edit(Action::Insert("\n".to_owned()))),
         Named::Escape => return Some(Intent::Edit(Action::Unselect)),
@@ -187,7 +220,7 @@ mod tests {
             named(Named::ArrowDown, NONE, "a\nb"),
             Intent::Remember(false)
         );
-        assert_eq!(named(Named::Tab, NONE, "a"), Intent::HandOver);
+        assert_eq!(named(Named::Tab, NONE, "a"), Intent::Complete);
     }
 
     #[test]
@@ -200,5 +233,21 @@ mod tests {
         assert_eq!(control("l", "ls"), Intent::Forward);
         assert_eq!(control("r", "ls"), Intent::Search);
         assert_eq!(control("t", "ls"), Intent::HandOver);
+    }
+
+    #[test]
+    fn the_menu_keeps_only_its_own_keys() {
+        let chosen = |key, modifiers| choice(&Key::Named(key), modifiers);
+        assert_eq!(chosen(Named::Tab, NONE), Some(Choice::Next));
+        assert_eq!(chosen(Named::Tab, Modifiers::SHIFT), Some(Choice::Previous));
+        assert_eq!(chosen(Named::Enter, NONE), Some(Choice::Accept));
+        assert_eq!(chosen(Named::Escape, NONE), Some(Choice::Close));
+        assert_eq!(chosen(Named::Enter, Modifiers::SHIFT), None);
+        assert_eq!(chosen(Named::ArrowRight, NONE), None);
+        let letter = |modifiers| choice(&Key::Character("n".into()), modifiers);
+        assert_eq!(letter(Modifiers::CTRL), Some(Choice::Next));
+        assert_eq!(letter(NONE), None);
+        assert_eq!(named(Named::Tab, NONE, "ls "), Intent::Complete);
+        assert_eq!(named(Named::Tab, Modifiers::SHIFT, "ls "), Intent::HandOver);
     }
 }
