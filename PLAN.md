@@ -13,7 +13,7 @@ No: IA integrada, cuentas, nube, telemetría, editor de código.
 - `iced` 0.14, dibujando con la CPU: ventana y pestañas; su `pane_grid` da los paneles.
 - `alacritty_terminal`: shell, pantalla, historial y selección.
 - `serde` + `toml`: configuración. `toml_edit` la guarda sin borrar los comentarios.
-- `fish`: autocompletado. Se elige con `shell` en la configuración.
+- zsh, fish o bash: ejecutan los comandos y contestan a `Tab`.
 
 Se descartó `iced_term`: no permite copiar al seleccionar, no protege el pegado de varias líneas y no envía la rueda a los programas.
 
@@ -78,7 +78,7 @@ Intel y el de Apple Silicon. De momento se instala con `install.sh`; los paquete
 
 La línea en la que se escribe la dibuja Kanmuru, no el shell, para que sea igual en zsh, fish y bash. Al
 pulsar Enter, el comando se pega entero en el shell. Solo actúa si es seguro que el shell espera un comando;
-ante la duda, las teclas van directas, como sin editor. Está apagado (`editor = false`) hasta la última fase.
+ante la duda, las teclas van directas, como sin editor (`editor = false`).
 
 Decidido: se escribe en el sitio del prompt; el historial es propio y empieza copiando el de los shells, sin lo
 que empiece por un espacio. Fuera, de momento: modo vi, atajos propios del shell, y SSH y tmux, que siguen con la
@@ -94,8 +94,8 @@ línea del shell remoto. bash anterior a 5.1, como el de macOS, se queda en modo
   alias, las funciones y el `PATH` los cuenta el shell antes del prompt
 - [x] 4. `Tab`: menú propio. Los comandos los busca Kanmuru; los argumentos y las rutas los contesta el shell
   abierto (`shell/questions.rs`), sin que se vea nada en la pantalla
-- [ ] 5. Encenderlo, cargar el prompt en bash y quitar los `.zsh` que sobren. Falta que bash diga cuántas líneas
-  ocupaba un comando, para copiar bien su salida
+- [x] 5. Encendido para todos, también en bash, que se abre en modo POSIX para que lea lo de Kanmuru. Los prompts
+  del usuario se rodean con las marcas, sin cambiar su aspecto (`marks.zsh` y sus equivalentes)
 
 ## Falta probar
 
@@ -108,6 +108,8 @@ Lo comprobado hasta ahora fue con teclas simuladas:
 ### En los tres sistemas
 
 - [ ] `install.sh` con una versión publicada, y actualizar con la terminal abierta
+- [ ] El editor propio con un prompt de verdad en Linux: starship, powerlevel10k y oh-my-zsh solo se han probado en
+  el Mac Intel
 - [ ] Tildes con un teclado español físico
 
 ### Linux

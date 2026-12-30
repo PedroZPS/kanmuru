@@ -1,4 +1,4 @@
-# Contesta a Kanmuru cómo puede seguir un comando, como `complete.zsh`.
+# Contesta a Kanmuru cómo puede seguir un comando, como `answer.zsh`.
 function _kanmuru_answer
     read -lz question <$_kanmuru_asks/question
     # La primera línea es el número de la pregunta.

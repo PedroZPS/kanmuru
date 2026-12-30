@@ -1,5 +1,5 @@
-//! Prompt, colores y autocompletado que Kanmuru añade a zsh y fish, sin tocar los
-//! archivos del usuario.
+//! Prompt, marcas y respuestas al autocompletado que Kanmuru añade a zsh, fish y bash,
+//! sin tocar los archivos del usuario.
 //!
 //! Van dentro del programa, para que sean los mismos en todos los equipos y no se
 //! queden viejos al actualizar. El shell los lee de una carpeta propia, que se le
@@ -13,7 +13,11 @@ use crate::files;
 
 type Variables = Vec<(String, String)>;
 
-const FILES: [(&str, &str); 8] = [
+const FILES: [(&str, &str); 9] = [
+    (
+        "bash/kanmuru.bash",
+        include_str!("../../assets/shell/bash/kanmuru.bash"),
+    ),
     (
         "zsh/.zshenv",
         include_str!("../../assets/shell/zsh/.zshenv"),
@@ -23,16 +27,16 @@ const FILES: [(&str, &str); 8] = [
         include_str!("../../assets/shell/zsh/prompt.zsh"),
     ),
     (
-        "zsh/editing.zsh",
-        include_str!("../../assets/shell/zsh/editing.zsh"),
+        "zsh/marks.zsh",
+        include_str!("../../assets/shell/zsh/marks.zsh"),
     ),
     (
         "zsh/completion.zsh",
         include_str!("../../assets/shell/zsh/completion.zsh"),
     ),
     (
-        "zsh/complete.zsh",
-        include_str!("../../assets/shell/zsh/complete.zsh"),
+        "zsh/answer.zsh",
+        include_str!("../../assets/shell/zsh/answer.zsh"),
     ),
     (
         "fish/vendor_functions.d/_kanmuru_answer.fish",
@@ -49,15 +53,35 @@ const FILES: [(&str, &str); 8] = [
 ];
 
 /// Variables con las que hay que abrir el shell. Sin programa, el del usuario.
-pub fn prepare(program: Option<&str>) -> io::Result<Variables> {
+pub fn prepare(program: Option<&str>, args: &[String]) -> io::Result<Variables> {
     let program = program.map(OsString::from).or_else(|| env::var_os("SHELL"));
     let (Some(program), Some(folder)) = (program, files::app_folder("XDG_CACHE_HOME", ".cache"))
     else {
         return Ok(Vec::new());
     };
-    prepare_in(&folder.join("shell"), Path::new(&program), |name| {
-        env::var(name).ok()
-    })
+    let program = Path::new(&program);
+    // `--posix` o `--norc` dicen qué archivos leer, y aquí se decide otra cosa.
+    if is_bash(program) && (!args.is_empty() || is_bash_of_macos(program)) {
+        return Ok(Vec::new());
+    }
+    prepare_in(&folder.join("shell"), program, |name| env::var(name).ok())
+}
+
+fn is_bash(program: &Path) -> bool {
+    program.file_name().is_some_and(|name| name == "bash")
+}
+
+/// El 3.2 que trae macOS no lee `ENV`, así que perdería los archivos del usuario.
+fn is_bash_of_macos(program: &Path) -> bool {
+    let found = if program.components().count() > 1 {
+        Some(program.to_owned())
+    } else {
+        let folders = env::var_os("PATH").unwrap_or_default();
+        env::split_paths(&folders)
+            .map(|folder| folder.join(program))
+            .find(|path| path.is_file())
+    };
+    cfg!(target_os = "macos") && found.is_some_and(|path| path == Path::new("/bin/bash"))
 }
 
 fn prepare_in(
@@ -83,6 +107,18 @@ fn prepare_in(
                 // Lo que se usa cuando no está definida.
                 .unwrap_or_else(|| "/usr/local/share:/usr/share".to_owned());
             vec![("XDG_DATA_DIRS", format!("{text}:{others}"))]
+        }
+        Some("bash") => {
+            // En modo POSIX solo lee el archivo de `ENV`, también si es de sesión.
+            let old = variable("ENV").map(|old| ("KANMURU_ENV", old));
+            [
+                ("ENV", format!("{text}/bash/kanmuru.bash")),
+                ("POSIXLY_CORRECT", "1".to_owned()),
+                ("KANMURU_BASH", "1".to_owned()),
+            ]
+            .into_iter()
+            .chain(old)
+            .collect()
         }
         _ => return Ok(Vec::new()),
     };
@@ -140,33 +176,25 @@ pub mod tests {
 
         /// Abre el shell con esta carpeta personal. Si no está instalado, nada.
         pub fn open(&self, shell: &str) -> Option<Opened> {
+            self.open_with(shell, &[])
+        }
+
+        fn open_with(&self, shell: &str, args: &[&str]) -> Option<Opened> {
             if Command::new(shell).arg("--version").output().is_err() {
                 eprintln!("{shell} no está instalado: no se prueba");
                 return None;
             }
             let home = self.0.to_str().unwrap().to_owned();
             let mut variables = prepare_in(&self.0.join("integration"), Path::new(shell), |name| {
-                (name == "ZDOTDIR").then(|| home.clone())
+                ["ZDOTDIR", "ENV"].contains(&name).then(|| home.clone())
             })
             .unwrap();
             for name in ["HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME"] {
                 variables.push((name.to_owned(), home.clone()));
             }
-            // Kanmuru todavía no lo carga: ver la fase 5 del editor, en PLAN.md.
-            let args = match shell {
-                "bash" => vec![
-                    "--rcfile".to_owned(),
-                    concat!(
-                        env!("CARGO_MANIFEST_DIR"),
-                        "/assets/shell/bash/kanmuru.bash"
-                    )
-                    .to_owned(),
-                ],
-                _ => Vec::new(),
-            };
             let (terminal, events) = Terminal::spawn(Launch {
                 program: Some(shell.to_owned()),
-                args,
+                args: args.iter().map(|arg| (*arg).to_owned()).collect(),
                 directory: Some(PathBuf::from("/usr")),
                 env: variables,
                 editor: Some(crate::history::Shared::default()),
@@ -282,6 +310,38 @@ pub mod tests {
         }
     }
 
+    /// Si es de sesión, como al abrirlo en macOS, lee otros archivos.
+    #[test]
+    fn bash_reads_the_files_of_the_user_and_leaves_posix_mode() {
+        if is_bash_of_macos(Path::new("bash")) {
+            return;
+        }
+        for (args, file) in [(&[][..], ".bashrc"), (&["-l"][..], ".bash_profile")] {
+            let home = Home::new(&format!("bash{}", args.len()));
+            home.write(".bashrc", "FROM=bashrc");
+            home.write(".bash_profile", "FROM=bash_profile; false");
+            home.write(".profile", "FROM=profile");
+            let Some(mut opened) = home.open_with("bash", args) else {
+                return;
+            };
+            let check = "[[ -o posix ]]; echo \"$FROM $? ${HISTFILE##*/} ${ENV##*/} \
+                         ${POSIXLY_CORRECT-no} ${KANMURU_BASH-no}\"\r";
+            opened.terminal.write(check.as_bytes().to_vec());
+            let folder = home.0.file_name().unwrap().display();
+            let expected = format!("{} 1 .bash_history {folder} no no", &file[1..]);
+            opened.wait(&expected, |terminal| {
+                terminal.screen_text().contains(&expected)
+            });
+        }
+    }
+
+    #[test]
+    fn the_old_bash_of_macos_is_left_alone() {
+        let is_macos = cfg!(target_os = "macos");
+        assert_eq!(is_bash_of_macos(Path::new("/bin/bash")), is_macos);
+        assert!(!is_bash_of_macos(Path::new("/usr/local/bin/bash")));
+    }
+
     #[test]
     fn both_shells_show_the_whole_path() {
         for shell in ["zsh", "fish"] {
@@ -296,9 +356,9 @@ pub mod tests {
 
     #[test]
     fn other_shells_are_left_alone() {
-        let home = Home::new("bash");
+        let home = Home::new("sh");
         let folder = home.0.join("integration");
-        let variables = prepare_in(&folder, Path::new("/bin/bash"), |_| None).unwrap();
+        let variables = prepare_in(&folder, Path::new("/bin/sh"), |_| None).unwrap();
         assert!(variables.is_empty() && !folder.exists());
     }
 }

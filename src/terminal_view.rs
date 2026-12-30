@@ -30,8 +30,8 @@ use crate::editor::highlight::Kind;
 use crate::editor::keys::{self, Choice, Intent};
 use crate::editor::{Action as Editing, Grain};
 use crate::fonts::Fonts;
-use crate::input::{self, Edit};
-use crate::keymap::{self, Command, Shortcut};
+use crate::input;
+use crate::keymap::{self, Command, Edit, Shortcut};
 use crate::language::tr_format;
 use crate::links;
 use crate::mouse::{self as mouse_report, Action};
@@ -337,6 +337,7 @@ impl<Message> Widget<Message, Theme, Renderer> for TerminalView<'_, Message> {
                 } else {
                     shape_in(term.renderable_content().cursor.shape, focused)
                 },
+                draft.as_ref().is_some_and(|draft| draft.hides_right),
             )
         });
         if let Some(draft) = &draft {
@@ -436,7 +437,7 @@ impl<Message> TerminalView<'_, Message> {
         let key = input::with_num_lock(key, modified_key);
         match keymap::shortcut(key, modifiers) {
             Some(Shortcut::Copy) => {
-                // Lo seleccionado con el teclado solo lo conoce el shell.
+                // En la pantalla o, si no, en lo que se escribe.
                 if !self.copy_selection(clipboard) {
                     self.edit_line(Edit::Copy, clipboard);
                 }
@@ -533,7 +534,7 @@ impl<Message> TerminalView<'_, Message> {
     /// Un atajo sobre lo que se escribe, esté en el editor propio o en el shell.
     fn edit_line(&self, edit: Edit, clipboard: &mut dyn Clipboard) {
         if !self.terminal.is_editing() {
-            return self.terminal.edit(edit);
+            return;
         }
         let copied = match edit {
             Edit::SelectAll => return self.edit(Editing::SelectAll),
@@ -993,6 +994,7 @@ impl Screen {
         commands: &[(GridPoint, GridPoint, Option<Kind>)],
         appearance: &Appearance,
         shape: CursorShape,
+        hides_right: bool,
     ) -> Self {
         let palette = &appearance.palette;
         let offset = content.display_offset as i32;
@@ -1010,6 +1012,13 @@ impl Screen {
             if cell
                 .flags
                 .intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER)
+            {
+                continue;
+            }
+
+            if hides_right
+                && indexed.point.line == cursor_point.line
+                && commands::is_right_prompt(cell)
             {
                 continue;
             }

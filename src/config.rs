@@ -41,10 +41,11 @@ pub struct Config {
     pub side_tabs: bool,
     pub shell: Option<String>,
     pub shell_args: Vec<String>,
-    /// Añadir a zsh y fish el prompt, los colores y el autocompletado propios.
+    /// Preparar zsh, fish y bash para el editor propio, y darles un prompt si no hay
+    /// otro.
     pub shell_integration: bool,
-    /// Escribir los comandos en el editor propio, igual en todos los shells. En
-    /// pruebas: ver la fase 7 de `PLAN.md`.
+    /// Escribir los comandos en el editor propio, igual en todos los shells. Sin él,
+    /// la línea la lleva el shell.
     pub editor: bool,
     /// Cambios sobre los colores del tema.
     colors: ColorOverrides,
@@ -106,7 +107,7 @@ impl Default for Config {
             shell: None,
             shell_args: Vec::new(),
             shell_integration: true,
-            editor: false,
+            editor: true,
             colors: ColorOverrides::default(),
         }
     }

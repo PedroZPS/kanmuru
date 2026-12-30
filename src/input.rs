@@ -48,29 +48,6 @@ pub fn with_num_lock<'a>(key: &'a Key, modified_key: &'a Key) -> &'a Key {
     }
 }
 
-/// Órdenes sobre la línea que se escribe, que hace el shell.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Edit {
-    SelectAll,
-    Copy,
-    Cut,
-    Undo,
-    Redo,
-}
-
-/// Como `Cmd` y una letra en el protocolo de Kitty. Solo se puede enviar a quien
-/// lo espera: los demás lo escribirían como texto.
-pub fn encode_edit(edit: Edit) -> Vec<u8> {
-    let (letter, modifier) = match edit {
-        Edit::SelectAll => ('a', 9),
-        Edit::Copy => ('c', 9),
-        Edit::Cut => ('x', 9),
-        Edit::Undo => ('z', 9),
-        Edit::Redo => ('z', 10),
-    };
-    format!("\x1b[{};{modifier}u", u32::from(letter)).into_bytes()
-}
-
 /// En macOS, `Cmd` con las flechas va al principio o al final de la línea y con
 /// Borrar la borra. Se envían las teclas que hacen eso en cualquier programa.
 pub fn line_keys(key: &Key, modifiers: Modifiers) -> (Cow<'_, Key>, Modifiers) {
