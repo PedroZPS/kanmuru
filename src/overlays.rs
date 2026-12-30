@@ -154,8 +154,8 @@ fn command_list<'a>(
         .on_input(Message::FindCommand);
     let font = app.appearance.fonts.regular;
     let entry = |index: usize| {
-        // En una fila: al elegirlo se ve entero.
-        let line = found[index].replace('\n', " ↵ ");
+        // En una fila: al elegirlo se ve entero. El símbolo está en la letra incluida.
+        let line = found[index].replace('\n', " ⏎ ");
         container(
             text(line)
                 .size(LABEL_SIZE)
