@@ -8,6 +8,7 @@
 _kanmuru_prompt=0
 _kanmuru_started=
 _kanmuru_last=
+_kanmuru_names=
 
 # El último comando, para el historial de Kanmuru. Nada, si bash no lo ha guardado
 # en el suyo: seguiría siendo el anterior.
@@ -29,6 +30,16 @@ _kanmuru_command() {
     done
 }
 
+# Lo que se puede ejecutar aquí, para que Kanmuru sepa darle color. Va como título
+# de la ventana, y se recupera el que hubiera.
+_kanmuru_tell_names() {
+    local names
+    names="$PATH;$(compgen -abk -A function)"
+    [[ $names != "$_kanmuru_names" ]] || return
+    _kanmuru_names=$names
+    printf '\e[22;2t\e]2;terminal:shell;%s\a\e[23;2t' "${names//[[:cntrl:]]/ }"
+}
+
 _kanmuru_before_prompt() {
     local code=$? report='' branch
     # También sin comando, para saber por dónde va el historial al abrir.
@@ -37,6 +48,7 @@ _kanmuru_before_prompt() {
         report="?1,$code,$(((${EPOCHREALTIME/[.,]/} - _kanmuru_started) / 1000)),$_kanmuru_text"
         _kanmuru_started=
     fi
+    _kanmuru_tell_names
     ((++_kanmuru_prompt))
     branch=$(git branch --show-current 2>/dev/null)
     # Entre comillas simples: bash lo sustituye al dibujar, sin ejecutar su contenido.

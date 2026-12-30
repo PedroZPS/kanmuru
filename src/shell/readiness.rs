@@ -2,6 +2,8 @@
 //! equivocara, se quedaría con lo que es para otro programa, como una contraseña:
 //! aquí se comprueba con shells y programas de verdad.
 
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
 use std::process::Command;
 use std::thread;
 
@@ -9,6 +11,7 @@ use alacritty_terminal::event::WindowSize;
 use alacritty_terminal::term::cell::{Cell, Flags};
 
 use super::integration::tests::{Home, Opened, QUIET};
+use crate::editor::highlight::Kind;
 use crate::editor::{Action, Motion};
 
 /// Tiempo de sobra para que un programa arranque y cambie la pantalla.
@@ -119,6 +122,74 @@ fn finishes_the_line(shell: &str) {
     shows(&mut opened, "unico.txt");
     opened.terminal.type_input(b"\r".to_vec());
     ready(&mut opened, "al completar");
+}
+
+/// Cada shell deja lo ejecutado a su manera, pero se ve igual.
+fn colors_are_the_same(shell: &str) {
+    let Some((home, mut opened)) = open(shell, "colors") else {
+        return;
+    };
+    home.write("programas/mio", "#!/bin/sh\n");
+    let program = home.path().join("programas/mio");
+    fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+    let folder = home.path().join("programas").display().to_string();
+    let setup = if shell == "fish" {
+        format!("set -gx PATH {folder} $PATH; function propia; end")
+    } else {
+        format!("export PATH={folder}:$PATH; propia() {{ :; }}; alias corto=ls")
+    };
+    assert!(submit(&opened, &setup));
+    ready(&mut opened, "con sus nombres");
+    opened.rest(100);
+
+    write(&opened, "mio; propia; ajena bin");
+    let kinds = |opened: &Opened| -> Vec<Kind> {
+        let colors = opened.terminal.draft_colors();
+        colors.into_iter().map(|(_, kind)| kind).collect()
+    };
+    let (command, operator) = (Kind::Command, Kind::Operator);
+    assert_eq!(
+        kinds(&opened),
+        [
+            command,
+            operator,
+            command,
+            operator,
+            Kind::Unknown,
+            Kind::Path
+        ]
+    );
+    opened
+        .terminal
+        .edit_draft(|editor| editor.apply(Action::Clear));
+
+    assert!(submit(&opened, "clear"));
+    ready(&mut opened, "al borrar la pantalla");
+    let long = format!("echo {} 'ñ'", "x".repeat(100));
+    assert!(submit(&opened, &format!("ls -la bin &&\n  {long}")));
+    ready(&mut opened, "al listar");
+    assert!(submit(&opened, "sleep 0.4 # fin"));
+    opened.rest(200);
+    // El de la segunda línea y, con el programa en marcha, el último.
+    let colors = opened.terminal.written_colors();
+    let shown: Vec<_> = opened.terminal.with_term(|term| {
+        let text = |start, end| term.bounds_to_string(start, end).trim().to_owned();
+        let named = colors
+            .into_iter()
+            .filter_map(|(start, end, kind)| Some((text(start, end), kind?)));
+        named.collect()
+    });
+    let expected = [
+        ("ls", command),
+        ("-la", Kind::Option),
+        ("&&", operator),
+        ("echo", command),
+        ("'ñ'", Kind::Text),
+        ("sleep", command),
+        ("# fin", Kind::Comment),
+    ]
+    .map(|(text, kind)| (text.to_owned(), kind));
+    assert_eq!(shown, expected, "{}", opened.terminal.screen_text());
 }
 
 /// Lo que se ejecuta desde la línea del shell también queda en el historial.
@@ -282,6 +353,11 @@ macro_rules! for_shell {
             #[test]
             fn tells_what_was_run_in_its_line() {
                 super::tells_what_was_run_in_its_line($shell);
+            }
+
+            #[test]
+            fn colors_are_the_same() {
+                super::colors_are_the_same($shell);
             }
 
             #[test]

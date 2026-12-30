@@ -274,6 +274,17 @@ fn letter(text: &str) -> iced::Event {
 }
 
 #[test]
+fn each_part_of_a_command_has_its_color() {
+    let app = waiting_app();
+    // Sin carpetas: los programas instalados cambian de un equipo a otro.
+    let names = "terminal:shell;/nada;git ls echo if then fi".to_owned();
+    terminal(&app).handle(Event::Title(names), &app.appearance.palette);
+    let command = "if ls -l bin; then # nota\n  A=1 nada \"a $HOME\" 'b' >c | echo\nfi";
+    terminal(&app).edit_draft(|editor| editor.apply(Action::Insert(command.to_owned())));
+    check("colors", &app);
+}
+
+#[test]
 fn a_suggestion_is_shown_in_gray() {
     let long = format!("git commit -m '{}'", "x".repeat(200));
     let app = app_with_history(&[&long]);

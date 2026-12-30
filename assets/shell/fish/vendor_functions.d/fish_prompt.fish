@@ -7,10 +7,23 @@ function _kanmuru_after_command --on-event fish_postexec
     set -g _kanmuru_next "?"(count $lines)",$code,$CMD_DURATION,"(string escape --style=url -- $argv[1])
 end
 
+# Lo que se puede ejecutar aquí, para que Kanmuru sepa darle color. Va como título
+# de la ventana, y se recupera el que hubiera.
+function _kanmuru_tell_names
+    set -l names (functions -n) (builtin -n) (abbr --list)
+    set -l told (string join : -- $PATH)";$names"
+    test "$told" = "$_kanmuru_names"
+    and return
+    set -g _kanmuru_names $told
+    # No por la salida: la primera vez es la del propio prompt.
+    printf '\e[22;2t\e]2;terminal:shell;%s\a\e[23;2t' $told >/dev/tty
+end
+
 # Aparte de `fish_prompt`, que se repite cada vez que se redibuja la línea.
 function _kanmuru_before_prompt --on-event fish_prompt
     set -g _kanmuru_report $_kanmuru_next
     set -e _kanmuru_next
+    _kanmuru_tell_names
     set -g _kanmuru_prompt (math 0$_kanmuru_prompt + 1)
     set -g _kanmuru_branch (git branch --show-current 2>/dev/null)
 end

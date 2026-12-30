@@ -218,6 +218,84 @@ pub fn block_at<T>(term: &Term<T>, line: Line) -> Option<CommandBlock> {
     })
 }
 
+/// Un comando tal como se ve, y la celda de cada letra.
+#[derive(Default)]
+pub struct Written {
+    pub text: String,
+    /// Dónde empieza cada una en el texto. Los saltos de línea no tienen celda.
+    pub cells: Vec<(usize, Point)>,
+}
+
+/// Comandos ya ejecutados que se ven, de los prompts que llevan identificador.
+/// `known` son las líneas del que se escribió en un prompt, si se conocen: hasta que
+/// termina no hay marca que las diga, y bash no las cuenta bien.
+pub fn written_in_view<T>(term: &Term<T>, known: impl Fn(&str) -> Option<usize>) -> Vec<Written> {
+    let top = Line(-(term.grid().display_offset() as i32));
+    let bottom: Line = top + term.screen_lines() - 1;
+    // Uno de varias líneas puede empezar por encima.
+    let first = nearest(term, top, true).unwrap_or(top);
+    let mut input = None;
+    let mut found = Vec::new();
+    for line in (first.0..=term.bottommost_line().0).map(Line) {
+        match mark(first_cell(term, line)) {
+            Some(Mark::Input { prompt, .. }) if line <= bottom => {
+                input = prompt.map(|prompt| (line, known(&prompt)));
+            }
+            Some(Mark::Start { previous }) => {
+                let written = input.take().map(|(line, lines)| {
+                    let lines = lines.unwrap_or(previous.lines);
+                    written_at(term, line, lines)
+                });
+                found.extend(written);
+                if line > bottom {
+                    return found;
+                }
+            }
+            _ => {}
+        }
+    }
+    let running = input.and_then(|(line, lines)| Some((line, lines?)));
+    found.extend(running.map(|(line, lines)| written_at(term, line, lines)));
+    found
+}
+
+fn written_at<T>(term: &Term<T>, input: Line, lines: usize) -> Written {
+    let mut written = Written::default();
+    let mut line = input;
+    for index in 0..lines {
+        if line > term.bottommost_line() {
+            break;
+        }
+        if index > 0 {
+            written.text.push('\n');
+        }
+        let end = end_of_paragraph(term, line);
+        let mut start = if index == 0 { PROMPT_WIDTH } else { 0 };
+        for row in (line.0..=end.0).map(Line) {
+            for column in (start..term.columns()).map(Column) {
+                let cell = &term.grid()[row][column];
+                if cell
+                    .flags
+                    .intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER)
+                {
+                    continue;
+                }
+                written
+                    .cells
+                    .push((written.text.len(), Point::new(row, column)));
+                written.text.push(cell.c);
+                written.text.extend(cell.zerowidth().into_iter().flatten());
+            }
+            start = 0;
+        }
+        let length = written.text.trim_end_matches(' ').len();
+        written.text.truncate(length);
+        written.cells.retain(|(position, _)| *position < length);
+        line = end + 1;
+    }
+    written
+}
+
 pub fn output_text<T>(term: &Term<T>, block: CommandBlock) -> String {
     /// Lo pone fish cuando la salida no acaba en un salto de línea.
     const MISSING_NEWLINE: char = '⏎';
@@ -388,6 +466,36 @@ mod tests {
     fn a_space_after_the_prompt_makes_the_command_private() {
         assert!(is_private(&term(&format!("{} clave", prompt(1)))));
         assert!(!is_private(&term(&format!("{}echo a\n b", prompt(1)))));
+    }
+
+    #[test]
+    fn executed_commands_are_read_from_the_screen() {
+        let numbered = |lines| prompt(lines).replace(INPUT, "terminal:input?prompt=7-1");
+        let long = "x".repeat(25);
+        let content = format!(
+            "{0}ls ñ\nuno\n{0}for a\n  {long}\nuno\n{1}",
+            numbered(1),
+            numbered(2)
+        );
+        let texts = |content: &str, running| -> Vec<String> {
+            let found = written_in_view(&term(content), |_| running);
+            found.into_iter().map(|written| written.text).collect()
+        };
+        let last = format!("for a\n  {long}");
+        assert_eq!(texts(&content, None), [last.as_str()]);
+        let running = format!("{}ls\nuno", numbered(1));
+        assert_eq!(texts(&running, Some(1)), ["ls"]);
+        assert!(texts(&running, None).is_empty());
+        // De un prompt propio no se sabe si es el de Kanmuru.
+        assert!(texts(&format!("{0}ls\n{0}", prompt(1)), None).is_empty());
+
+        let wide = term(&format!("{}日a\n{}", numbered(1), numbered(1)));
+        let cells: Vec<_> = written_in_view(&wide, |_| None)[0]
+            .cells
+            .iter()
+            .map(|(position, point)| (*position, point.column.0))
+            .collect();
+        assert_eq!(cells, [(0, 2), (3, 4)]);
     }
 
     #[test]

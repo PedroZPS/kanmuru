@@ -20,12 +20,14 @@ use iced::futures::channel::mpsc::{self, UnboundedReceiver, UnboundedSender};
 
 use crate::commands::{self, CommandBlock, Finished};
 use crate::config::Cursor;
+use crate::editor::highlight::{Kind, Span, highlight};
 use crate::editor::{self, Action, Editor, Motion};
 use crate::history::{self, Walk};
 use crate::input::{self, Edit};
 use crate::links;
 use crate::palette::Palette;
 use crate::shell::Shell;
+use crate::shell::names::{Names, Past};
 
 pub use alacritty_terminal::event::Event;
 
@@ -97,6 +99,11 @@ pub struct Terminal {
     /// El último comando se terminó de escribir en la línea del shell, así que
     /// falta apuntarlo.
     unrecorded: Cell<bool>,
+    /// Líneas de lo que se escribió en el editor propio en cada prompt.
+    submitted_lines: RefCell<HashMap<String, usize>>,
+    names: RefCell<Names>,
+    /// Prompt para el que valen `names`.
+    names_prompt: RefCell<Option<String>>,
     editor: RefCell<Editor>,
     /// Prompt en el que se empezó lo que hay en el editor.
     draft_prompt: RefCell<Option<String>>,
@@ -164,6 +171,9 @@ impl Terminal {
             history: launch.editor,
             walk: RefCell::default(),
             unrecorded: Cell::new(false),
+            submitted_lines: RefCell::default(),
+            names: RefCell::default(),
+            names_prompt: RefCell::default(),
             editor: RefCell::default(),
             draft_prompt: RefCell::default(),
         };
@@ -190,6 +200,9 @@ impl Terminal {
             Event::ColorRequest(index, reply) => {
                 let color = self.with_term(|term| palette.resolve_index(index, term.colors()));
                 self.write(reply(color).into_bytes());
+            }
+            Event::Title(title) if self.names.borrow_mut().learn(&title) => {
+                return Update::Output;
             }
             Event::Title(title) => return Update::Title(Some(title)),
             Event::ResetTitle => return Update::Title(None),
@@ -394,6 +407,7 @@ impl Terminal {
                 let new = prompt
                     .as_deref()
                     .is_some_and(|prompt| self.is_unused(prompt));
+
                 if new || self.unrecorded.get() {
                     self.unrecorded.set(!commands::is_private(&term));
                 }
@@ -457,6 +471,10 @@ impl Terminal {
         bytes.push(b'\r');
         self.type_input(bytes);
         self.unrecorded.set(false);
+        if let Some(prompt) = self.used_prompt.borrow().clone() {
+            let lines = command.split('\n').count();
+            self.submitted_lines.borrow_mut().insert(prompt, lines);
+        }
         self.walk.take();
         if let Some(history) = &self.history {
             history.borrow_mut().add(&command);
@@ -475,6 +493,46 @@ impl Terminal {
                 history.borrow_mut().add(&command);
             }
         }
+    }
+
+    /// Colores de lo que hay en el editor propio.
+    pub fn draft_colors(&self) -> Vec<Span> {
+        let prompt = self.with_term(commands::last_prompt);
+        if *self.names_prompt.borrow() != prompt {
+            self.names.borrow_mut().arrive_at(self.directory());
+            self.names_prompt.replace(prompt);
+        }
+        highlight(self.editor().text(), &*self.names.borrow())
+    }
+
+    /// Los comandos ya ejecutados que se ven, por trozos y con su color: cada shell
+    /// los deja de una manera. Sin tipo, van como el texto normal.
+    pub fn written_colors(&self) -> Vec<(Point, Point, Option<Kind>)> {
+        if self.history.is_none() || self.mode().contains(TermMode::ALT_SCREEN) {
+            return Vec::new();
+        }
+        let lines = self.submitted_lines.borrow();
+        let known = |prompt: &str| lines.get(prompt).copied();
+        let written = self.with_term(|term| commands::written_in_view(term, known));
+        let names = self.names.borrow();
+        let mut colored = Vec::new();
+        for command in written {
+            let mut spans = highlight(&command.text, &Past(&names))
+                .into_iter()
+                .peekable();
+            for (position, point) in command.cells {
+                while spans.next_if(|(range, _)| range.end <= position).is_some() {}
+                let kind = spans
+                    .peek()
+                    .filter(|(range, _)| range.contains(&position))
+                    .map(|(_, kind)| *kind);
+                match colored.last_mut() {
+                    Some((_, end, last)) if *last == kind => *end = point,
+                    _ => colored.push((point, point, kind)),
+                }
+            }
+        }
+        colored
     }
 
     /// Escribe en el editor el comando anterior del historial, o el siguiente.
@@ -538,6 +596,7 @@ impl Terminal {
         self.used_prompt
             .replace(self.with_term(commands::last_prompt));
         self.type_input(bytes);
+
         self.unrecorded.set(!line.starts_with(' '));
     }
 

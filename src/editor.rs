@@ -1,5 +1,6 @@
 //! El comando que se está escribiendo, sin saber nada del shell ni de la ventana.
 
+pub mod highlight;
 pub mod keys;
 pub mod layout;
 

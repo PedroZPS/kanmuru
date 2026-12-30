@@ -90,9 +90,11 @@ línea del shell remoto. bash anterior a 5.1, como el de macOS, se queda en modo
   la línea al shell, que sigue con ella hasta el prompt siguiente
 - [x] 2. Historial: `↑`, `Ctrl+R` y sugerencia en gris, comunes a los tres shells. Lo que se ejecuta desde la
   línea del shell lo cuenta el prompt siguiente
-- [ ] 3. Colores: comandos, opciones, rutas, textos y comandos que no existen
+- [x] 3. Colores: comandos, opciones, rutas, textos y comandos que no existen, también en lo ya ejecutado. Los
+  alias, las funciones y el `PATH` los cuenta el shell antes del prompt
 - [ ] 4. `Tab`: menú propio con comandos y rutas; los argumentos se piden al shell
-- [ ] 5. Encenderlo, cargar el prompt en bash y quitar los `.zsh` que sobren
+- [ ] 5. Encenderlo, cargar el prompt en bash y quitar los `.zsh` que sobren. Falta que bash diga cuántas líneas
+  ocupaba un comando, para copiar bien su salida
 
 ## Falta probar
 

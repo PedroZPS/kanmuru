@@ -24,6 +24,7 @@ use iced::{
 
 use crate::commands::{self, CommandBlock};
 use crate::copy_button::CopyButton;
+use crate::editor::highlight::Kind;
 use crate::editor::keys::{self, Intent};
 use crate::editor::{Action as Editing, Grain};
 use crate::fonts::Fonts;
@@ -312,6 +313,7 @@ impl<Message> Widget<Message, Theme, Renderer> for TerminalView<'_, Message> {
             .map(|position| self.grid_point(Pointer::new(position, bounds, state.cell)));
         let visible_links = self.terminal.visible_links();
         let results = self.searching.then(|| self.terminal.visible_results());
+        let commands = self.terminal.written_colors();
         let draft = Draft::new(self.terminal);
         let focused = self.active && state.window_focused;
         let mut screen = self.terminal.with_term(|term| {
@@ -324,6 +326,7 @@ impl<Message> Widget<Message, Theme, Renderer> for TerminalView<'_, Message> {
                 term.renderable_content(),
                 &links,
                 results.as_deref(),
+                &commands,
                 self.appearance,
                 // El del editor propio se dibuja con lo escrito.
                 if draft.is_some() {
@@ -922,6 +925,7 @@ impl Screen {
         content: RenderableContent<'_>,
         links: &Links,
         results: Option<&[(GridPoint, GridPoint)]>,
+        commands: &[(GridPoint, GridPoint, Option<Kind>)],
         appearance: &Appearance,
         shape: CursorShape,
     ) -> Self {
@@ -935,6 +939,7 @@ impl Screen {
         let mut separators = Vec::new();
         // Los resultados van en el mismo orden que las celdas.
         let mut pending = results.unwrap_or_default().iter().peekable();
+        let mut commands = commands.iter().peekable();
         for indexed in content.display_iter {
             let cell = indexed.cell;
             if cell
@@ -949,6 +954,16 @@ impl Screen {
             }
 
             let mut style = Style::new(cell, content.colors, appearance);
+            while commands
+                .next_if(|(_, end, _)| *end < indexed.point)
+                .is_some()
+            {}
+            if let Some((_, _, kind)) = commands
+                .peek()
+                .filter(|(start, _, _)| *start <= indexed.point)
+            {
+                style = Style::of_command(*kind, content.colors, appearance);
+            }
             match links.part_at(indexed.point, cell) {
                 LinkPart::None => {}
                 LinkPart::Resting => {
@@ -1078,6 +1093,29 @@ fn push_cell(runs: &mut Vec<Run>, row: usize, column: usize, cell: &Cell, style:
 }
 
 impl Style {
+    /// Lo que forma parte de un comando, sea del shell que sea.
+    fn of_command(kind: Option<Kind>, colors: &Colors, appearance: &Appearance) -> Self {
+        let color = match kind {
+            // El subrayado basta para saber que existe.
+            None | Some(Kind::Path) => NamedColor::Foreground,
+            Some(Kind::Command) => NamedColor::Blue,
+            Some(Kind::Unknown) => NamedColor::Red,
+            Some(Kind::Keyword | Kind::Operator) => NamedColor::Magenta,
+            Some(Kind::Option) => NamedColor::Cyan,
+            Some(Kind::Text) => NamedColor::Yellow,
+            Some(Kind::Variable) => NamedColor::Green,
+            Some(Kind::Comment) => NamedColor::BrightBlack,
+        };
+        let foreground = appearance.palette.resolve(AnsiColor::Named(color), colors);
+        Self {
+            foreground,
+            background: None,
+            font: appearance.fonts.regular,
+            underline: (kind == Some(Kind::Path)).then(|| foreground.scale_alpha(LINK_UNDERLINE)),
+            strikeout: false,
+        }
+    }
+
     fn new(cell: &Cell, colors: &Colors, appearance: &Appearance) -> Self {
         let palette = &appearance.palette;
         let mut foreground = palette.resolve(cell.fg, colors);
