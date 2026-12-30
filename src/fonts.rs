@@ -21,7 +21,10 @@ const MEDIUM: u16 = 500;
 /// La de por defecto. Va dentro del programa para que se vea igual en todos los
 /// equipos, sin depender de lo que haya instalado.
 const BUNDLED: &str = "JetBrains Mono";
-static BUNDLED_FACES: [&[u8]; 6] = [
+/// La de las pestañas, los ajustes y los avisos.
+const INTERFACE: &str = "Noto Sans";
+static BUNDLED_FACES: [&[u8]; 7] = [
+    include_bytes!("../assets/fonts/NotoSans-Regular.ttf"),
     include_bytes!("../assets/fonts/JetBrainsMono-Regular.ttf"),
     include_bytes!("../assets/fonts/JetBrainsMono-Medium.ttf"),
     include_bytes!("../assets/fonts/JetBrainsMono-Bold.ttf"),
@@ -160,7 +163,10 @@ fn in_database<T: Default>(read: impl FnOnce(&Database) -> T) -> T {
             for face in BUNDLED_FACES {
                 fonts.load_font(Cow::Borrowed(face));
             }
-            read(fonts.raw().db())
+            let database = fonts.raw().db_mut();
+            // La que usa iced donde no se pide otra.
+            database.set_sans_serif_family(INTERFACE);
+            read(database)
         })
         .unwrap_or_default()
 }

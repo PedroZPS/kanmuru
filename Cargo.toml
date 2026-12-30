@@ -24,6 +24,11 @@ toml = "1.2.3"
 toml_edit = "0.25.22"
 ttf-parser = "0.25"
 
+[dev-dependencies]
+# Para dibujar la ventana en los tests y compararla con las capturas.
+iced_runtime = { version = "0.14", default-features = false }
+png = "0.18"
+
 # Copia de iced_tiny_skia con un dibujo más rápido: ver su NOTAS.md.
 [patch.crates-io]
 iced_tiny_skia = { path = "vendor/iced_tiny_skia" }

@@ -1,0 +1,6 @@
+# Fija la versión para que un `clippy` nuevo no falle en un equipo y en otro no.
+# Se sube a propósito, en su propio cambio.
+[toolchain]
+channel = "1.101.0"
+profile = "minimal"
+components = ["clippy", "rustfmt"]

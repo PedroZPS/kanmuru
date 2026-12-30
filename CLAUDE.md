@@ -5,10 +5,28 @@ Terminal ligera para Linux y macOS 13+, en Rust. El alcance y las fases están e
 ## Antes de dar algo por terminado
 
 ```
-cargo fmt --check
-cargo clippy --all-targets -- -D warnings
-cargo test
+tools/check.sh
 ```
+
+Es lo mismo que ejecuta GitHub en Linux y macOS. Algo está terminado cuando pasa en los dos.
+
+## Cómo llega un cambio a `main`
+
+1. `git switch main && git pull`, y una rama nueva: `git switch -c nombre`.
+2. El cambio, con sus commits.
+3. `tools/ship.sh`: lo comprueba, abre el pull request y GitHub lo une solo si pasa en los dos sistemas.
+
+`main` no admite cambios directos. La etiqueta `v*`, que publica la versión, se pone siempre sobre `main`.
+
+## Igual en Linux y macOS
+
+- Lo que afecte al aspecto o al comportamiento va en el repositorio, no en la configuración de un equipo.
+- No depender de fuentes, programas ni variables del sistema. Si hace falta algo, se incluye o se prevé que falte.
+- Un fallo que sale en un solo sistema lleva un test que lo reproduzca en los dos, si se puede.
+- El aspecto lo vigilan las capturas de `snapshots/`, una por sistema. Si cambia a propósito, `tools/snapshots.sh`
+  renueva las de este equipo y `tools/snapshots.sh github`, las del otro, cuando fallen en GitHub. Se miran antes
+  de aceptarlas.
+- La versión de Rust la fija `rust-toolchain.toml`; se sube en un cambio aparte.
 
 ## Código
 

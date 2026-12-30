@@ -981,6 +981,9 @@ fn appearance(config: &Config) -> Appearance {
 }
 
 #[cfg(test)]
+mod snapshots;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
