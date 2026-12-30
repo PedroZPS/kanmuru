@@ -17,12 +17,11 @@ Kanmuru aims to stay small: no built-in AI, accounts, cloud, telemetry or code e
 You need stable Rust. `cargo run` builds and opens it. Before sending a pull request:
 
 ```
-cargo fmt --check
-cargo clippy --all-targets -- -D warnings
-cargo test
+tools/check.sh
 ```
 
-GitHub runs the same checks on Linux and macOS.
+GitHub runs the same checks on Linux and macOS. They also compare the window with the images in `snapshots/`. If you
+changed the look on purpose, `tools/snapshots.sh` updates the ones of your system.
 
 ## Code
 

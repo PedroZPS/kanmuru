@@ -147,5 +147,5 @@ ansi = [
 
 ## Licencia
 
-[MIT](LICENSE). `vendor/iced_tiny_skia` (MIT) y `vendor/softbuffer` (MIT o Apache-2.0) conservan las suyas. La fuente JetBrains Mono,
-en `assets/fonts`, lleva la [OFL](assets/fonts/OFL.txt).
+[MIT](LICENSE). `vendor/iced_tiny_skia` (MIT) y `vendor/softbuffer` (MIT o Apache-2.0) conservan las suyas. Las fuentes JetBrains Mono y
+Noto Sans, en `assets/fonts`, llevan la OFL.

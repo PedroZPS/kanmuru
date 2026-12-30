@@ -154,5 +154,5 @@ ansi = [
 
 ## License
 
-[MIT](LICENSE). `vendor/iced_tiny_skia` (MIT) and `vendor/softbuffer` (MIT or Apache-2.0) keep their own. The JetBrains Mono font, in
-`assets/fonts`, is under the [OFL](assets/fonts/OFL.txt).
+[MIT](LICENSE). `vendor/iced_tiny_skia` (MIT) and `vendor/softbuffer` (MIT or Apache-2.0) keep their own. The JetBrains Mono and Noto Sans
+fonts, in `assets/fonts`, are under the OFL.

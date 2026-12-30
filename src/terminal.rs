@@ -202,6 +202,21 @@ impl Terminal {
         links::is_safe(&link).then_some(link)
     }
 
+    /// Con un contenido escrito a mano, sin depender del shell.
+    #[cfg(test)]
+    pub fn showing(content: &str) -> Self {
+        let (terminal, _) = Self::spawn(Launch {
+            program: Some("sleep".to_owned()),
+            args: vec!["60".to_owned()],
+            directory: Some(PathBuf::from("/usr")),
+            ..Launch::default()
+        })
+        .unwrap();
+        let mut parser: alacritty_terminal::vte::ansi::Processor = Default::default();
+        parser.advance(&mut *terminal.term.lock(), content.as_bytes());
+        terminal
+    }
+
     #[cfg(test)]
     pub fn screen_text(&self) -> String {
         self.with_term(|term| {
@@ -512,19 +527,9 @@ impl Dimensions for GridSize {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use alacritty_terminal::vte::ansi::Processor;
 
-    /// Terminal cuyo contenido se escribe a mano, sin depender del shell.
     fn terminal(content: &str) -> Terminal {
-        let launch = Launch {
-            program: Some("sleep".to_owned()),
-            args: vec!["60".to_owned()],
-            ..Default::default()
-        };
-        let (terminal, _) = Terminal::spawn(launch).unwrap();
-        let mut parser: Processor = Processor::new();
-        parser.advance(&mut *terminal.term.lock(), content.as_bytes());
-        terminal
+        Terminal::showing(content)
     }
 
     fn cell(line: i32, column: usize) -> Point {

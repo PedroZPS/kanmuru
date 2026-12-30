@@ -2,6 +2,8 @@ name: CI
 
 on:
   push:
+    branches: [main]
+  pull_request:
   workflow_dispatch:
 
 permissions:
@@ -9,24 +11,36 @@ permissions:
 
 jobs:
   check:
+    # main exige estos dos nombres: si cambian, hay que cambiarlos también en las reglas del repositorio.
+    name: check (${{ matrix.system }})
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        include:
+          - system: linux
+            os: ubuntu-latest
+          - system: macos
+            os: macos-latest
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     env:
       MACOSX_DEPLOYMENT_TARGET: "13.0"
     steps:
       - uses: actions/checkout@v7
-      - run: rustup toolchain install stable --profile minimal --component clippy,rustfmt
+      # La versión la dice rust-toolchain.toml.
+      - run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
       # Los tests del prompt y el autocompletado abren los dos shells.
       - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y zsh fish
       - if: runner.os == 'macOS'
         run: brew install fish
-      - run: cargo fmt --check
-      - run: cargo clippy --all-targets -- -D warnings
-      - run: cargo test
-      - run: cargo build --release
+      - run: tools/check.sh
+      # Las capturas que no coinciden, para verlas o aceptarlas con tools/snapshots.sh.
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: snapshots-${{ matrix.system }}
+          path: target/snapshots/*.png
+          if-no-files-found: ignore
+      - run: cargo build --release --locked

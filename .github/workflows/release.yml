@@ -24,7 +24,7 @@ jobs:
       MACOSX_DEPLOYMENT_TARGET: "13.0"
     steps:
       - uses: actions/checkout@v7
-      - run: rustup toolchain install stable --profile minimal
+      - run: rustup toolchain install
       - run: mkdir package
       - if: runner.os == 'Linux'
         run: |

@@ -167,7 +167,7 @@ fn text_settings<'a>(
     let font = pick_list(fonts, config.font_family.clone(), |family| {
         Message::Change(Setting::FontFamily(family))
     })
-    .placeholder(tr("La del sistema", "System default"))
+    .placeholder(tr("La incluida", "Built-in"))
     .text_size(LABEL_SIZE)
     .width(246);
     let resize = |change: f32| {
