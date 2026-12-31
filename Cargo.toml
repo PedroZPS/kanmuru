@@ -29,6 +29,8 @@ unicode-width = "0.2"
 [dev-dependencies]
 # Para dibujar la ventana en los tests y compararla con las capturas.
 iced_runtime = { version = "0.14", default-features = false }
+# Para las imágenes del README, que se rehacen con `tools/demo.sh`.
+gif = { version = "0.14", default-features = false, features = ["std"] }
 png = "0.18"
 
 # Copia de iced_tiny_skia con un dibujo más rápido: ver su NOTAS.md.

@@ -21,7 +21,8 @@ tools/check.sh
 ```
 
 GitHub runs the same checks on Linux and macOS. They also compare the window with the images in `snapshots/`. If you
-changed the look on purpose, `tools/snapshots.sh` updates the ones of your system.
+changed the look on purpose, `tools/snapshots.sh` updates the ones of your system, and `tools/demo.sh`, on Linux, the
+pictures of the README.
 
 ## Code
 
