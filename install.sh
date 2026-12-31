@@ -66,6 +66,8 @@ install_app() {
     mv -f "$app/Contents/MacOS/.kanmuru.new" "$app/Contents/MacOS/kanmuru"
     # Firma local, sin certificado: macOS la pide para recordar los permisos.
     codesign --force --sign - "$app" 2>/dev/null || fail "no se pudo firmar $app" "could not sign $app"
+    # macOS recuerda el icono mientras no cambie la fecha de la carpeta.
+    touch "$app"
 }
 
 # Hasta la 0.1.4 se llamaba `terminal`, un nombre que puede usar otro programa:
