@@ -173,7 +173,6 @@ fn macos(key: &Key, modifiers: Modifiers) -> Option<Shortcut> {
         }
         return match letter(key)? {
             'a' => Some(Shortcut::Edit(Edit::SelectAll)),
-            'x' => Some(Shortcut::Edit(Edit::Cut)),
             'z' => Some(Shortcut::Edit(Edit::Undo)),
             letter => common(letter),
         };
@@ -193,6 +192,7 @@ fn common(letter: char) -> Option<Shortcut> {
     Some(match letter {
         'c' => Shortcut::Copy,
         'v' => Shortcut::Paste,
+        'x' => Shortcut::Edit(Edit::Cut),
         't' => Shortcut::Workspace(Command::NewTab),
         'w' => Shortcut::Workspace(Command::ClosePane),
         'd' => Shortcut::Workspace(Command::Split(Axis::Vertical)),
@@ -229,6 +229,14 @@ mod tests {
         let c = Key::Character("c".into());
         assert_eq!(linux(&c, Modifiers::CTRL), None);
         assert_eq!(linux(&c, CTRL_SHIFT), Some(Shortcut::Copy));
+    }
+
+    #[test]
+    fn both_systems_cut() {
+        let x = Key::Character("x".into());
+        let cut = Some(Shortcut::Edit(Edit::Cut));
+        assert_eq!(linux(&x, CTRL_SHIFT), cut);
+        assert_eq!(macos(&x, Modifiers::LOGO), cut);
     }
 
     #[test]

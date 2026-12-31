@@ -46,7 +46,7 @@ sudo apt install ./target/debian/kanmuru_*.deb
 | Pegar | `Ctrl+Shift+V` o botón central | `Cmd+V` |
 | Seleccionar lo que escribes | `Shift+flechas`; por palabras, `Ctrl+Shift+←/→` | `Shift+flechas`; por palabras, `Option+Shift+←/→`; hasta el borde, `Cmd+Shift+←/→` |
 | Seleccionar todo, deshacer | `Ctrl+Shift+A`, `Ctrl+Z` | `Cmd+A`, `Cmd+Z` |
-| Cortar | – | `Cmd+X` |
+| Cortar | `Ctrl+Shift+X` | `Cmd+X` |
 | Ir al principio o al final | `Inicio`, `Fin` | `Cmd+←/→` |
 | Borrar hasta el principio | `Ctrl+U` | `Cmd+Borrar` |
 | Pestaña nueva | `Ctrl+Shift+T` | `Cmd+T` |

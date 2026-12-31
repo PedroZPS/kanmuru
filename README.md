@@ -54,7 +54,7 @@ To publish a version: `git tag v0.1.0 && git push origin v0.1.0`.
 | Paste | `Ctrl+Shift+V` or middle click | `Cmd+V` |
 | Select what you are typing | `Shift+arrows`; by word, `Ctrl+Shift+←/→` | `Shift+arrows`; by word, `Option+Shift+←/→`; to the edge, `Cmd+Shift+←/→` |
 | Select all, undo | `Ctrl+Shift+A`, `Ctrl+Z` | `Cmd+A`, `Cmd+Z` |
-| Cut | – | `Cmd+X` |
+| Cut | `Ctrl+Shift+X` | `Cmd+X` |
 | Go to the start or end | `Home`, `End` | `Cmd+←/→` |
 | Delete to the start | `Ctrl+U` | `Cmd+Backspace` |
 | New tab | `Ctrl+Shift+T` | `Cmd+T` |
