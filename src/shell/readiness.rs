@@ -202,6 +202,37 @@ fn colors_are_the_same(shell: &str) {
     assert_eq!(shown, expected, "{}", opened.terminal.screen_text());
 }
 
+/// Sin nada en el historial, se sugiere lo que hay en el disco, y escrito de forma
+/// que cada shell lo entienda.
+fn suggests_paths(shell: &str) {
+    let Some((home, mut opened)) = open(shell, "paths") else {
+        return;
+    };
+    home.write("sitio/una 'gran' carpeta/dentro.txt", "");
+    home.write("sitio/uno.txt", "");
+    let folder = home.path().join("sitio").canonicalize().unwrap();
+    assert!(submit(&opened, &format!("cd {}", folder.display())));
+    ready(&mut opened, "al cambiar de carpeta");
+
+    write(&opened, "cd uno");
+    assert_eq!(opened.terminal.suggestion(), None);
+    opened.terminal.edit_draft(|editor| {
+        editor.apply(Action::Clear);
+        editor.apply(Action::Insert("cd un".to_owned()))
+    });
+    let rest = r"a\ \'gran\'\ carpeta/";
+    assert_eq!(opened.terminal.suggestion().as_deref(), Some(rest));
+    let accepted = opened
+        .terminal
+        .accept_suggestion(Action::Move(Motion::LineEnd));
+    opened.terminal.edit_draft(|editor| editor.apply(accepted));
+    opened.terminal.submit();
+    let inside = folder.join("una 'gran' carpeta");
+    opened.wait("no entra en la carpeta", |terminal| {
+        terminal.directory().as_deref() == Some(inside.as_path())
+    });
+}
+
 /// `Tab` pregunta a cada shell, que contesta sin que se note en la pantalla.
 fn completes_words(shell: &str) {
     let Some((home, mut opened)) = open(shell, "complete") else {
@@ -225,7 +256,10 @@ fn completes_words(shell: &str) {
             "_propia() { local -a n=('abrir:abre' cerrar); _describe orden n; \
              compadd -S '' -- --modo= }; propia() :; otra() :; compdef _propia propia"
         }
-        _ => "propia() { :; }; otra() { :; }; complete -W 'abrir cerrar --modo=' propia",
+        _ => {
+            "propia() { :; }; otra() { :; }; complete -W 'abrir cerrar --modo=' propia; \
+             _otra() { COMPREPLY=($(compgen -f -- \"$2\")); }; complete -o filenames -F _otra otra"
+        }
     };
     assert!(submit(&opened, &format!("{setup}; cd {folder}; clear")));
     ready(&mut opened, "al preparar");
@@ -264,6 +298,7 @@ fn completes_words(shell: &str) {
         ("echo a; propia ce", "echo a; propia cerrar "),
         ("propia --m", "propia --modo="),
         ("propi", "propia "),
+        ("otra UNO", "otra uno.txt "),
         ("ls nada", "ls nada"),
     ] {
         assert_eq!(complete(text), (expected.to_owned(), Vec::new()), "{text}");
@@ -557,6 +592,11 @@ macro_rules! for_shell {
             #[test]
             fn colors_are_the_same() {
                 super::colors_are_the_same($shell);
+            }
+
+            #[test]
+            fn suggests_paths() {
+                super::suggests_paths($shell);
             }
 
             #[test]

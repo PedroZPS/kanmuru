@@ -8,6 +8,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::{env, fs};
 
+use crate::editor::completion::UnfinishedPath;
 use crate::editor::highlight::Lookup;
 
 /// Detrás van el `PATH`, otro `;` y los nombres separados por espacios.
@@ -22,6 +23,8 @@ pub struct Names {
     /// Lo ya buscado, para no mirar el disco cada vez que se dibuja.
     commands: RefCell<HashMap<String, bool>>,
     paths: RefCell<HashMap<String, bool>>,
+    /// Lo último que se buscó en una carpeta, y lo que le faltaba.
+    finished: RefCell<Option<(UnfinishedPath, Option<String>)>>,
 }
 
 impl Names {
@@ -49,6 +52,7 @@ impl Names {
     fn forget(&mut self) {
         self.commands.take();
         self.paths.take();
+        self.finished.take();
     }
 
     /// Los comandos que empiezan así, por orden alfabético. Nada, si el shell no ha
@@ -70,6 +74,45 @@ impl Names {
         found.sort_by_cached_key(|name| (name.to_lowercase(), name.clone()));
         found.dedup();
         Some(found)
+    }
+
+    /// Lo que le falta a una ruta para ser la primera que existe, por orden
+    /// alfabético. Nada, si ya existe o aún no se ha escrito nada del nombre.
+    pub fn finish_path(&self, path: UnfinishedPath) -> Option<String> {
+        if let Some((asked, rest)) = &*self.finished.borrow()
+            && *asked == path
+        {
+            return rest.clone();
+        }
+        let rest = self.find_path(&path);
+        self.finished.replace(Some((path, rest.clone())));
+        rest
+    }
+
+    fn find_path(&self, path: &UnfinishedPath) -> Option<String> {
+        let (folder, start) = path
+            .text
+            .split_at(path.text.rfind('/').map_or(0, |at| at + 1));
+        // Sin carpeta, lo relativo se buscaría en la de Kanmuru.
+        if start.is_empty() || self.directory.as_os_str().is_empty() {
+            return None;
+        }
+        let folder = self.full_path(folder);
+        let mut names: Vec<String> = fs::read_dir(&folder)
+            .ok()?
+            .flatten()
+            .filter_map(|entry| entry.file_name().into_string().ok())
+            .filter(|name| name.starts_with(start) && !name.contains(char::is_control))
+            .collect();
+        names.sort_by_cached_key(|name| (name.to_lowercase(), name.clone()));
+        if names.iter().any(|name| name == start) {
+            return None;
+        }
+        names.into_iter().find_map(|name| {
+            let is_folder = folder.join(&name).is_dir();
+            let end = if is_folder { "/" } else { "" };
+            (is_folder || !path.only_folders).then(|| format!("{}{end}", &name[start.len()..]))
+        })
     }
 
     pub fn is_folder(&self, path: &str) -> bool {
@@ -159,6 +202,7 @@ fn is_program(path: &PathBuf) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use super::super::integration::tests::Home;
     use super::*;
 
     #[test]
@@ -200,5 +244,38 @@ mod tests {
         names.arrive_at(Some("/".into()));
         assert!(names.is_path("usr"));
         assert!(!Past(&names).is_path("usr"));
+    }
+
+    #[test]
+    fn a_path_is_finished_with_the_first_that_exists() {
+        let home = Home::new("finish-path");
+        for name in [
+            "Documents/nota.txt",
+            "documento.txt",
+            "Downloads/x",
+            ".oculto/x",
+        ] {
+            home.write(name, "");
+        }
+        let mut names = Names::default();
+        let finish = |names: &Names, text: &str, only_folders| {
+            let text = text.to_owned();
+            names.finish_path(UnfinishedPath { text, only_folders })
+        };
+        assert_eq!(finish(&names, "Doc", false), None);
+        names.arrive_at(Some(home.path().to_owned()));
+        for (text, only_folders, expected) in [
+            ("Do", true, Some("cuments/")),
+            ("Down", false, Some("loads/")),
+            ("Documents/n", false, Some("ota.txt")),
+            ("Documents/n", true, None),
+            (".o", false, Some("culto/")),
+            ("Documents", false, None),
+            ("Documents/", false, None),
+            ("nada/D", false, None),
+        ] {
+            let found = finish(&names, text, only_folders);
+            assert_eq!(found.as_deref(), expected, "{text}");
+        }
     }
 }

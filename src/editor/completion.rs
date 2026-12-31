@@ -4,6 +4,8 @@
 use std::collections::HashSet;
 use std::ops::Range;
 
+use super::highlight::{self, Lookup};
+
 /// Lo que se muestra a la vez, como mucho.
 pub const ROWS: usize = 8;
 
@@ -139,6 +141,47 @@ pub fn finished(word: &str) -> String {
     finished
 }
 
+/// Una ruta a medio escribir al final de un comando.
+#[derive(Debug, PartialEq, Eq)]
+pub struct UnfinishedPath {
+    /// Sin barras delante de los espacios.
+    pub text: String,
+    /// `cd` no entra en un archivo.
+    pub only_folders: bool,
+}
+
+/// Solo donde es seguro que va una ruta: en `git sta`, un archivo confundiría.
+pub fn unfinished_path(text: &str, lookup: &impl Lookup) -> Option<UnfinishedPath> {
+    const TAKE_PATHS: [&str; 13] = [
+        "cat", "cd", "cp", "head", "less", "ls", "mv", "nano", "nvim", "rm", "tail", "vi", "vim",
+    ];
+    let last = highlight::last_word(text, lookup)?;
+    let word = &text[last.start..];
+    // Tras una comilla o una barra, lo que falta se escribiría de otra manera.
+    if word.contains(['\'', '"']) || word.ends_with('\\') {
+        return None;
+    }
+    let command = text[last.command..last.start].split_whitespace().next();
+    let takes_paths = command.is_some_and(|command| TAKE_PATHS.contains(&command));
+    (takes_paths || word.contains('/')).then_some(UnfinishedPath {
+        text: highlight::unquoted(word)?,
+        only_folders: command == Some("cd"),
+    })
+}
+
+/// Un trozo de ruta, con una barra delante de lo que el shell interpretaría.
+pub fn escaped(path: &str) -> String {
+    const SPECIAL: &str = " '\"\\$`!*?[](){}<>|&;#^";
+    let mut escaped = String::with_capacity(path.len());
+    for letter in path.chars() {
+        if SPECIAL.contains(letter) {
+            escaped.push('\\');
+        }
+        escaped.push(letter);
+    }
+    escaped
+}
+
 fn open_quote(word: &str) -> Option<char> {
     let mut open = None;
     let mut letters = word.chars();
@@ -167,6 +210,7 @@ fn starts_with(text: &str, start: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::shell::names::Names;
 
     fn menu(word: &str, texts: &[&str]) -> Menu {
         let candidate = |text: &&str| Candidate {
@@ -256,5 +300,33 @@ mod tests {
         ] {
             assert_eq!(finished(word), expected);
         }
+    }
+
+    #[test]
+    fn a_path_is_finished_only_where_it_is_expected() {
+        let path = |text: &str| {
+            let found = unfinished_path(text, &Names::default())?;
+            Some((found.text, found.only_folders))
+        };
+        for (text, expected, only_folders) in [
+            ("cd ~/Doc", "~/Doc", true),
+            ("ls; sudo cat una\\ c", "una c", false),
+            ("git add src/te", "src/te", false),
+            ("./scr", "./scr", false),
+        ] {
+            let expected = Some((expected.to_owned(), only_folders));
+            assert_eq!(path(text), expected, "{text}");
+        }
+        for text in [
+            "git sta",
+            "ca",
+            "cd $HOME/Do",
+            "cd \"una c",
+            "cd una\\",
+            "cd # a/b",
+        ] {
+            assert_eq!(path(text), None, "{text}");
+        }
+        assert_eq!(escaped("a 'b' $1.ñ"), r"a\ \'b\'\ \$1.ñ");
     }
 }
