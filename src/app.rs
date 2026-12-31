@@ -33,6 +33,7 @@ use crate::window_buttons;
 use crate::workspace::{Layout, Memory, SavedTab, Workspace};
 
 pub const OVERLAY_INPUT: &str = "overlay";
+const NAME: &str = "Kanmuru";
 const WINDOW_SIZE: Size = Size::new(900.0, 560.0);
 const DOUBLE_CLICK: Duration = Duration::from_millis(400);
 /// Un programa puede hacer sonar la campana sin parar.
@@ -104,11 +105,18 @@ pub enum WindowAction {
 pub struct Session {
     id: u64,
     pub terminal: Terminal,
-    pub title: String,
+    /// Nada, si el shell no ha puesto ninguno.
+    pub title: Option<String>,
     /// Ha pasado algo que el usuario aún no ha visto.
     pub attention: bool,
     last_alert: Option<Instant>,
     pub activity: Activity,
+}
+
+impl Session {
+    fn title(&self) -> &str {
+        self.title.as_deref().unwrap_or(NAME)
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -238,9 +246,7 @@ impl App {
     }
 
     fn title(&self) -> String {
-        self.focused()
-            .map_or("Kanmuru", |session| &session.title)
-            .to_owned()
+        self.focused().map_or(NAME, Session::title).to_owned()
     }
 
     fn focused(&self) -> Option<&Session> {
@@ -696,11 +702,11 @@ impl App {
                 let text = tr_format!(
                     "{} pide tu atención",
                     "{} needs your attention",
-                    session.title
+                    session.title()
                 );
                 self.alert(id, &text);
             }
-            Update::Title(title) => session.title = title.unwrap_or_else(default_title),
+            Update::Title(title) => session.title = title,
             Update::Copy(text) => return iced::clipboard::write(text),
             Update::Exit => {
                 // Lo que se iba a cerrar puede haber cambiado de sitio.
@@ -911,7 +917,7 @@ impl App {
                 let session = Session {
                     id,
                     terminal,
-                    title: default_title(),
+                    title: None,
                     attention: false,
                     last_alert: None,
                     activity: Activity::default(),
@@ -952,10 +958,6 @@ fn platform_settings() -> window::settings::PlatformSpecific {
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
 fn platform_settings() -> window::settings::PlatformSpecific {
     window::settings::PlatformSpecific::default()
-}
-
-fn default_title() -> String {
-    "Kanmuru".to_owned()
 }
 
 fn overlay_key(event: &iced::Event) -> Option<Message> {
@@ -1070,6 +1072,8 @@ fn appearance(config: &Config) -> Appearance {
     }
 }
 
+#[cfg(test)]
+mod demo;
 #[cfg(test)]
 mod snapshots;
 

@@ -4,7 +4,7 @@
 
 A lightweight terminal with tabs and split panes for Linux (x86_64) and macOS 13+ (Intel and Apple Silicon).
 
-![Splitting panes, searching actions and changing the theme](assets/demo.gif)
+![Completing commands, splitting panes, searching actions and changing the theme](assets/demo.gif)
 
 - **Small.** It draws text on the CPU: about 20 MB of memory with one idle tab (Linux, X11).
 - **Tabs and panes** that come back, with their folders, when you reopen it.

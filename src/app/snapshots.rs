@@ -47,7 +47,7 @@ fn session(id: u64, title: &str, content: &str) -> Session {
     Session {
         id,
         terminal: Terminal::showing(content),
-        title: title.to_owned(),
+        title: Some(title.to_owned()),
         attention: false,
         last_alert: None,
         activity: Activity::default(),
@@ -114,7 +114,7 @@ fn terminal(app: &App) -> &Terminal {
 }
 
 #[derive(Default)]
-struct Copied(Option<String>);
+pub struct Copied(Option<String>);
 
 impl Clipboard for Copied {
     fn read(&self, _: clipboard::Kind) -> Option<String> {
@@ -126,7 +126,7 @@ impl Clipboard for Copied {
     }
 }
 
-fn press(key: Key, modifiers: Modifiers) -> iced::Event {
+pub fn press(key: Key, modifiers: Modifiers) -> iced::Event {
     let text = match &key {
         Key::Character(text) if modifiers.is_empty() => Some(text.clone()),
         _ => None,
@@ -145,15 +145,27 @@ fn press(key: Key, modifiers: Modifiers) -> iced::Event {
 }
 
 /// Envía a la ventana lo que haría el usuario, con el ratón en un punto.
-fn send(app: &App, events: &[iced::Event], mouse: iced::Point, copied: &mut Copied) {
+pub fn send(
+    app: &App,
+    events: &[iced::Event],
+    mouse: iced::Point,
+    copied: &mut Copied,
+) -> Vec<Message> {
     let mut renderer = renderer();
     let mut interface =
         UserInterface::build(view::app(app), WINDOW_SIZE, Cache::new(), &mut renderer);
     let cursor = mouse::Cursor::Available(mouse);
-    let _ = interface.update(events, cursor, &mut renderer, copied, &mut Vec::new());
+    let mut messages = Vec::new();
+    let _ = interface.update(events, cursor, &mut renderer, copied, &mut messages);
+    messages
 }
 
 fn draw(app: &App) -> Vec<u8> {
+    draw_over(app, Color::BLACK)
+}
+
+/// Rojo, verde, azul y opacidad de cada punto.
+pub fn draw_over(app: &App, background: Color) -> Vec<u8> {
     let mut renderer = renderer();
     iced::advanced::graphics::text::font_system()
         .write()
@@ -171,10 +183,10 @@ fn draw(app: &App) -> Vec<u8> {
         &style,
         mouse::Cursor::Unavailable,
     );
-    renderer.screenshot(size(), 1.0, Color::BLACK)
+    renderer.screenshot(size(), 1.0, background)
 }
 
-fn size() -> Size<u32> {
+pub fn size() -> Size<u32> {
     Size::new(WINDOW_SIZE.width as u32, WINDOW_SIZE.height as u32)
 }
 

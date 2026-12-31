@@ -2,7 +2,7 @@
 
 [English](README.md)
 
-![Dividir paneles, buscar acciones y cambiar de tema](assets/demo.gif)
+![Completar comandos, dividir paneles, buscar acciones y cambiar de tema](assets/demo.gif)
 
 Terminal ligera para Linux (x86_64) y macOS 13+ (Intel y Apple Silicon). En macOS funciona, con
 [cosas pendientes](PLAN.md#falta-probar). La interfaz sale en español si el sistema lo está; si no, en inglés. Se puede cambiar en la configuración.

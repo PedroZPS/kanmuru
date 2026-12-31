@@ -242,8 +242,26 @@ fn label(tab: &Tab<Session>) -> String {
 }
 
 fn automatic_name(tab: &Tab<Session>) -> String {
-    let title = tab.focused().map_or("", |session| &session.title);
-    last_folder(title).to_owned()
+    let Some(session) = tab.focused() else {
+        return String::new();
+    };
+    match &session.title {
+        Some(title) => last_folder(title).to_owned(),
+        // No todos los shells ponen título; así las pestañas se llaman igual en todos.
+        None => session
+            .terminal
+            .directory()
+            .map_or_else(String::new, |folder| {
+                folder_name(&folder, env::home_dir().as_deref())
+            }),
+    }
+}
+
+fn folder_name(folder: &Path, home: Option<&Path>) -> String {
+    match folder.file_name() {
+        Some(name) if home != Some(folder) => name.to_string_lossy().into_owned(),
+        _ => short_path(folder, home),
+    }
 }
 
 /// Reparte la barra entre las pestañas, dejando sitio a los botones y a un
@@ -280,6 +298,15 @@ mod tests {
             last_folder("a.txt (~/notas) - VIM"),
             "a.txt (~/notas) - VIM"
         );
+    }
+
+    #[test]
+    fn tab_without_a_title_is_named_after_its_folder() {
+        let home = Some(Path::new("/home/ana"));
+        let name = |folder| folder_name(Path::new(folder), home);
+        assert_eq!(name("/home/ana/mis notas"), "mis notas");
+        assert_eq!(name("/home/ana"), "~");
+        assert_eq!(name("/"), "/");
     }
 
     #[test]

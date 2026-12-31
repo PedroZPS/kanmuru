@@ -59,12 +59,9 @@ macro_rules! tr_format {
 pub(crate) use tr_format;
 
 pub fn is_spanish() -> bool {
-    // Los tests comprueban textos, así que no pueden depender del equipo.
-    if cfg!(test) {
-        return true;
-    }
     match CHOSEN.read().map_or(Language::System, |chosen| *chosen) {
-        Language::System => system_is_spanish(),
+        // Los tests comprueban textos, así que no pueden depender del equipo.
+        Language::System => cfg!(test) || system_is_spanish(),
         Language::Spanish => true,
         Language::English => false,
     }
