@@ -258,6 +258,21 @@ fn the_settings_and_the_light_theme_look_as_expected() {
     check("settings", &app);
 }
 
+/// En `icp4` e `icp5`, los de 16 y 32 puntos, macOS dibuja ruido si llevan un PNG. Las
+/// herramientas de Apple usan `ic04` e `ic05`: `iconutil -c icns`.
+#[test]
+fn the_small_icons_are_readable_by_macos() {
+    let mut rest = &include_bytes!("../../assets/icon.icns")[8..];
+    let mut kinds = Vec::new();
+    while let Some((kind, after)) = rest.split_first_chunk::<4>() {
+        let length = u32::from_be_bytes(*after.first_chunk().unwrap());
+        kinds.push(str::from_utf8(kind).unwrap());
+        rest = &rest[length as usize..];
+    }
+    assert!(!kinds.contains(&"icp4") && !kinds.contains(&"icp5"));
+    assert!(kinds.contains(&"ic04") && kinds.contains(&"ic05"));
+}
+
 #[test]
 fn a_command_of_several_lines_pushes_the_screen_up() {
     let app = waiting_app();
