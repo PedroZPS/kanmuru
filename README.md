@@ -102,7 +102,7 @@ Commands are written in Kanmuru's own editor, the same in zsh, fish and bash 5.1
   line with `Shift+Enter`.
 - **History**, shared by every window and shell; it starts with a copy of theirs. `↑` goes back through the commands
   that start like yours, `→` accepts the gray suggestion (`Alt+→`, a word) and `Ctrl+R` searches. A space in front
-  keeps a command out of it.
+  keeps a command out of it. When nothing in it matches, the suggestion is a file or folder: `cd ~/Doc` → `uments/`.
 - **`Tab`** finishes the word or opens a menu, which narrows as you type: `Tab` or the arrows move through it,
   `Enter` or a click chooses, and `Esc` closes it.
 - **Colors.** Commands that do not exist are red, and paths that exist are underlined.

@@ -282,5 +282,9 @@ _kanmuru_quote() {
         COMPREPLY[i]=$text
     done
 }
-[[ -n $_kanmuru_asks ]] && bind -x '"\e[63000u": _kanmuru_answer'
+if [[ -n $_kanmuru_asks ]]; then
+    bind -x '"\e[63000u": _kanmuru_answer'
+    # Que `~/doc` encuentre `~/Documents`, como en zsh y en fish.
+    bind 'set completion-ignore-case on'
+fi
 return 0

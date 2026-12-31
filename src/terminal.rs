@@ -797,8 +797,8 @@ impl Terminal {
         }
     }
 
-    /// Lo que falta para repetir un comando del historial, con el cursor al final
-    /// de lo escrito.
+    /// Lo que falta para repetir un comando del historial o, si no hay ninguno, para
+    /// terminar una ruta. Solo con el cursor al final de lo escrito.
     pub fn suggestion(&self) -> Option<String> {
         let editor = self.editor();
         let text = editor.text();
@@ -809,7 +809,13 @@ impl Terminal {
             return None;
         }
         let history = self.history.as_ref()?.borrow();
-        history.suggest(text).map(str::to_owned)
+        if let Some(rest) = history.suggest(text) {
+            return Some(rest.to_owned());
+        }
+        self.refresh_names();
+        let names = self.names.borrow();
+        let path = completion::unfinished_path(text, &*names)?;
+        Some(completion::escaped(&names.finish_path(path)?))
     }
 
     /// Al avanzar desde el final, se escribe lo que se sugiere: todo o, si se va
