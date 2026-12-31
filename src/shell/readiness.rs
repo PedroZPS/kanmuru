@@ -352,13 +352,24 @@ fn tells_what_was_run_in_its_line(shell: &str) {
     let run = |opened: &mut Opened, line: &str| {
         write(opened, line);
         opened.terminal.hand_over(b"\x05");
-        opened.rest(50);
+        // Lo que aún no se ve al ejecutarlo no se apunta: podría ser privado.
+        let shown = line.trim_start().lines().next().unwrap();
+        opened.wait("no se ve", |terminal| {
+            let screen = terminal.screen_text();
+            let written = screen.rsplit('❯').next().unwrap();
+            written.trim_start().starts_with(shown)
+        });
         opened.terminal.type_input(b"\r".to_vec());
         ready(opened, line);
-        // Se apunta al avisar el shell de que ha escrito algo.
-        opened.rest(50);
+    };
+    // Se apunta al avisar el shell de que ha escrito algo.
+    let recorded = |opened: &mut Opened, line: &str| {
+        opened.wait(&format!("no se apunta {line}"), |terminal| {
+            terminal.recorded().last().is_some_and(|last| last == line)
+        });
     };
     run(&mut opened, "  echo privado");
+    opened.rest(50);
     // Lo mismo, tecleado en el shell desde el principio.
     opened.terminal.hand_over(b" ");
     opened.terminal.type_input(b"echo secreto".to_vec());
@@ -368,8 +379,10 @@ fn tells_what_was_run_in_its_line(shell: &str) {
     opened.terminal.type_input(b"\r".to_vec());
     ready(&mut opened, "tras el secreto");
     opened.rest(50);
-    run(&mut opened, "echo 'ñ 100%, a;b'");
-    run(&mut opened, "echo 'uno\n  dos'");
+    for line in ["echo 'ñ 100%, a;b'", "echo 'uno\n  dos'"] {
+        run(&mut opened, line);
+        recorded(&mut opened, line);
+    }
     assert!(submit(&opened, " echo oculto"));
     ready(&mut opened, "tras el oculto");
     assert!(submit(&opened, "echo fin"));
